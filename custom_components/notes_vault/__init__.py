@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import suppress
+import json
 from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
@@ -39,12 +39,13 @@ FRONTEND_DIR = Path(__file__).parent / "frontend"
 
 def _script_url() -> str:
     # The mtime busts the browser cache whenever an update ships a new script. The
-    # panel imports editor.js with the same query, so a change to either counts.
-    mtimes = [(FRONTEND_DIR / FRONTEND_SCRIPT).stat().st_mtime]
-    with suppress(FileNotFoundError):
-        mtimes.append((FRONTEND_DIR / "editor.js").stat().st_mtime)
-    version = int(max(mtimes))
-    return f"{FRONTEND_URL}/{FRONTEND_SCRIPT}?v={version}"
+    # panel imports its other modules with the same query, so a change to any counts.
+    version = int(max(f.stat().st_mtime for f in FRONTEND_DIR.glob("*.js")))
+    # The release goes along so the script can say which one it is.
+    manifest = json.loads((Path(__file__).parent / "manifest.json").read_text())
+    return (
+        f"{FRONTEND_URL}/{FRONTEND_SCRIPT}?v={version}&release={manifest['version']}"
+    )
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
