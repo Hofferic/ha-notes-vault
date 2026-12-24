@@ -49,6 +49,7 @@ from .const import (
     CONF_INCLUDE_DISABLED,
     CONF_INCLUDE_HIDDEN,
     CONF_INCLUDE_SERVICE_DEVICES,
+    CONF_REQUIRE_HASH,
     CONF_WEBDAV,
     DEFAULT_FOLDER,
     DEFAULT_OPTIONS,
@@ -247,6 +248,7 @@ class NotesVaultOptionsFlow(OptionsFlow):
                 ),
                 vol.Required(CONF_WEBDAV): BooleanSelector(),
                 vol.Required(CONF_HISTORY): BooleanSelector(),
+                vol.Required(CONF_REQUIRE_HASH): BooleanSelector(),
             }
         )
         return self.async_show_form(

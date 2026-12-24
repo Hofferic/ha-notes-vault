@@ -13,10 +13,9 @@ import hashlib
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -91,6 +90,14 @@ from .const import (
     KIND_ROOM,
     SYNC_DEBOUNCE,
     TRASH_DAYS,
+)
+from .edits import (
+    ADDING,
+    EditError,
+    HashRequiredError,
+    apply_edits,
+    content_hash,
+    outline,
 )
 from .history import GitMissingError, History, HistoryError
 from .templates import (
@@ -333,6 +340,40 @@ def _has_user_content(frontmatter: Mapping[str, Any]) -> bool:
         or set(map(str, _as_list(frontmatter.get("aliases"))))
         - {str(frontmatter.get("name"))}
     )
+
+
+def _described_body(note: Note | None) -> dict[str, Any]:
+    """Return a note's text, what it's checked by on saving, and its sections."""
+    body = note.body.strip("\n") if note else ""
+    return {"note": body, "hash": content_hash(body), "sections": outline(body)}
+
+
+@dataclass(slots=True, frozen=True)
+class Change:
+    """What to do to a note, and what the one asking for it knows about it."""
+
+    #: The new text, unless there are `edits`. None leaves the text as it is.
+    content: str | None = None
+    edits: Sequence[Mapping[str, Any]] = ()
+    append: bool = False
+    #: Properties to set in the frontmatter, or to remove if None.
+    properties: Mapping[str, Any] = field(default_factory=dict)
+    #: The hash of the version that was read. Any other version refuses the change.
+    expected_hash: str | None = None
+    #: Refuse to replace text without `expected_hash`.
+    require_hash: bool = False
+    #: Refuse the change if the file's time isn't `mtime`, None being no file.
+    check_mtime: bool = False
+    mtime: float | None = None
+    #: Copy what is replaced to the trash.
+    keep_previous: bool = False
+
+    @property
+    def adds_only(self) -> bool:
+        """Whether nothing in the note can be lost by it."""
+        if self.edits:
+            return all(edit.get("op") in ADDING for edit in self.edits)
+        return self.append or self.content is None
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -1625,7 +1666,7 @@ class NotesVault:
             if path
             else None,
             "exists": note is not None,
-            "note": note.body.strip("\n") if note else "",
+            **_described_body(note),
             "frontmatter": note.frontmatter if note else {},
             "links": await self.async_resolve_links(note.body) if note else {},
             "mtime": mtime,
@@ -1779,7 +1820,7 @@ class NotesVault:
         return {
             "path": path,
             "exists": note is not None,
-            "note": note.body.strip("\n") if note else "",
+            **_described_body(note),
             "frontmatter": note.frontmatter if note else {},
             "links": await self.async_resolve_links(note.body, targets) if note else {},
             "backlinks": backlinks,
@@ -1791,46 +1832,111 @@ class NotesVault:
     async def async_set_file(
         self,
         path: str,
-        body: str,
+        change: str | Change,
         *,
         source: str = "ui",
-        check_mtime: bool = False,
-        mtime: float | None = None,
-        keep_previous: bool = False,
     ) -> dict[str, Any]:
-        """Replace the body of any note, keeping its frontmatter. Creates it if missing.
+        """Change any note, keeping its frontmatter. Creates it if missing."""
+        path = await self.async_change_file(path, change, source=source)
+        return await self.async_get_file(path)
 
-        With `check_mtime`, the write is refused if the file changed since `mtime`,
-        the version the writer started from (None for a note it believed was new).
-        `keep_previous` copies what's being replaced to the trash.
-        """
+    async def async_change_file(
+        self, path: str, change: str | Change, *, source: str = "ui"
+    ) -> str:
+        """Change any note without reading it back. Returns its path."""
+        if isinstance(change, str):
+            change = Change(change)
         path = self.vault.normalize(path)
         if not path.endswith(MARKDOWN_SUFFIX):
             path += MARKDOWN_SUFFIX
         key = self.key_for_path(path)
 
         def _write() -> None:
-            if check_mtime:
-                self.vault.check_unchanged(path, mtime)
-            note = (
-                self.vault.read_note(path) if self.vault.exists(path) else Note({}, "")
-            )
-            text = body.strip("\n")
-            # An empty note or an untouched template isn't worth keeping.
-            if (
-                keep_previous
-                and note.body.strip()
-                and note.body.strip() != text.strip()
-                and not (key and self._is_untouched(key, note.body))
-            ):
-                self.vault.keep_version(path)
-            self.vault.write_text(path, note.with_body(text + "\n" if text else ""))
+            note, mtime = self._read_existing(path)
+            text = self._changed_text(path, key, note, mtime, change)
+            self.vault.write_text(path, text)
 
         async with self.lock:
             await self.hass.async_add_executor_job(_write)
             await self.hass.async_add_executor_job(self.index_file, path)
         self.file_changed(path, source)
-        return await self.async_get_file(path)
+        return path
+
+    def _changed_text(
+        self,
+        path: str,
+        key: DocKey | None,
+        note: Note | None,
+        mtime: float | None,
+        change: Change,
+    ) -> str:
+        """Return a file's new text, once the change may be made. In the executor.
+
+        Runs under the lock, so nothing Home Assistant writes can come between the
+        check and the write.
+        """
+        if change.check_mtime and change.mtime != mtime:
+            raise StaleError(path)
+        note = note or Note({}, "")
+        untouched = not note.body.strip() or bool(
+            key and self._is_untouched(key, note.body)
+        )
+        visible = "" if untouched else note.body.strip("\n")
+        if change.expected_hash:
+            known = {content_hash(visible)}
+            if mtime is not None:
+                # What read_file returns, frontmatter and all.
+                known.add(content_hash(self.vault.read_text(path)))
+            if change.expected_hash not in known:
+                raise StaleError(path)
+
+        if change.edits:
+            # A template that nobody filled in yet has sections to fill in too.
+            text = apply_edits(
+                note.body.strip("\n"), change.edits, known=bool(change.expected_hash)
+            ).strip("\n")
+        elif change.content is None:
+            text = note.body.strip("\n")
+        else:
+            text = change.content.strip("\n")
+            if change.append and note.body.strip():
+                text = note.body.rstrip("\n") + "\n\n" + text
+            elif (
+                change.require_hash
+                and not change.expected_hash
+                and visible.strip()
+                and visible.strip() != text.strip()
+            ):
+                raise HashRequiredError(path)
+
+        if change.properties:
+            note = Note(self._changed_properties(note, key, change), note.body)
+        # An empty note or an untouched template isn't worth keeping.
+        if (
+            change.keep_previous
+            and not change.adds_only
+            and visible.strip()
+            and visible.strip() != text.strip()
+        ):
+            self.vault.keep_version(path)
+        return note.with_body(text + "\n" if text else "")
+
+    @staticmethod
+    def _changed_properties(
+        note: Note, key: DocKey | None, change: Change
+    ) -> dict[str, Any]:
+        """Return a note's frontmatter with the user's own properties changed."""
+        if not note.valid:
+            raise EditError(
+                "The frontmatter of this note isn't valid YAML, so its properties "
+                "can't be changed. Correct it by hand first."
+            )
+        if key and (theirs := sorted(MANAGED_KEYS & set(change.properties))):
+            raise EditError(
+                f"Home Assistant writes these properties itself: {', '.join(theirs)}."
+            )
+        merged = {**note.frontmatter, **_plain(dict(change.properties))}
+        return {k: v for k, v in merged.items() if v is not None}
 
     async def async_add_image(self, data: bytes, name: str) -> str | None:
         """Store a picture and return its name, or None if it isn't one."""
@@ -1973,12 +2079,24 @@ class NotesVault:
         self.file_moved(src, dst)
         return dst
 
-    async def async_delete(self, path: str) -> None:
-        """Move a note, or a folder with everything in it, to the vault's trash."""
+    async def async_delete(self, path: str, expected_hash: str | None = None) -> None:
+        """Move a note, or a folder with everything in it, to the vault's trash.
+
+        With `expected_hash`, only if that is the version of the note there is.
+        """
         path = self.vault.normalize(path)
         self._check_unlocked(path)
+
+        def _delete() -> None:
+            if expected_hash:
+                text = self.vault.read_text(path)
+                body = parse_note(text).body
+                if expected_hash not in (content_hash(text), content_hash(body)):
+                    raise StaleError(path)
+            self.vault.trash(path)
+
         async with self.lock:
-            await self.hass.async_add_executor_job(self.vault.trash, path)
+            await self.hass.async_add_executor_job(_delete)
         self.file_removed(path)
 
     @callback
@@ -1995,19 +2113,23 @@ class NotesVault:
     async def async_set_note(
         self,
         key: DocKey,
-        content: str,
+        change: str | Change,
         *,
-        append: bool = False,
         source: str = "ui",
-        check_mtime: bool = False,
-        mtime: float | None = None,
-        keep_previous: bool = False,
     ) -> dict[str, Any]:
-        """Replace (or append to) the note attached to an object.
+        """Change the note attached to an object."""
+        await self.async_change_note(key, change, source=source)
+        return await self.async_get_note(key)
 
-        `check_mtime` and `mtime` refuse a write based on an outdated version, as in
-        `async_set_file`. `keep_previous` copies what's being replaced to the trash.
+    async def async_change_note(
+        self, key: DocKey, change: str | Change, *, source: str = "ui"
+    ) -> str:
+        """Change the note attached to an object without reading it back.
+
+        Returns its path.
         """
+        if isinstance(change, str):
+            change = Change(change)
         async with self.lock:
             # Only a note that has no file yet needs the house described, which takes
             # a while and holds up everything else in Home Assistant.
@@ -2024,47 +2146,20 @@ class NotesVault:
                     translation_domain=DOMAIN, translation_key="no_target"
                 )
             path = await self.hass.async_add_executor_job(
-                partial(
-                    self._write_body,
-                    docs,
-                    key,
-                    content,
-                    append,
-                    check_mtime=check_mtime,
-                    mtime=mtime,
-                    keep_previous=keep_previous,
-                )
+                self._write_body, docs, key, change
             )
         self.fire_updated(path, source, key)
-        return await self.async_get_note(key)
+        return path
 
-    def _write_body(
-        self,
-        docs: dict[DocKey, Doc],
-        key: DocKey,
-        content: str,
-        append: bool,
-        *,
-        check_mtime: bool = False,
-        mtime: float | None = None,
-        keep_previous: bool = False,
-    ) -> str:
+    def _write_body(self, docs: dict[DocKey, Doc], key: DocKey, change: Change) -> str:
         path = self.index.get(key)
         note = None
-        current_mtime = None
+        mtime = None
         if path:
-            note, current_mtime = self._read_existing(path)
-        if check_mtime and current_mtime != mtime:
+            note, mtime = self._read_existing(path)
+        if change.check_mtime and mtime != change.mtime:
             raise StaleError(path or key[1])
-        if (
-            path
-            and note is not None
-            and keep_previous
-            and not append
-            and note.body.strip() != content.strip()
-            and not self._is_untouched(key, note.body)
-        ):
-            self.vault.keep_version(path)
+        change = replace(change, check_mtime=False)
         if note is None:
             if key not in docs:
                 # Indexed, but the file is gone and nothing describes it any more.
@@ -2078,9 +2173,14 @@ class NotesVault:
             self._resolve_links(wanted, paths)
             path = paths[key]
             # A note kept from before can be there already.
-            note = self._read_existing(path)[0] or Note({}, "")
-            if note.body.strip() and not append:
-                self.vault.keep_version(path)
+            note, mtime = self._read_existing(path)
+            if note is None:
+                note = Note({}, "")
+            else:
+                # Reading this object's note didn't show it, so no hash could be known.
+                if change.expected_hash == content_hash(""):
+                    change = replace(change, expected_hash=None)
+                change = replace(change, keep_previous=True, require_hash=False)
             if note.valid:
                 current = note.frontmatter
                 note.frontmatter = merge_frontmatter(
@@ -2088,10 +2188,7 @@ class NotesVault:
                 )
             self.index[key] = path
             self._names[path] = docs[key].name
-        body = content.strip("\n")
-        if append and note.body.strip():
-            body = note.body.rstrip("\n") + "\n\n" + body
-        self.vault.write_text(path, note.with_body(body + "\n" if body else ""))
+        self.vault.write_text(path, self._changed_text(path, key, note, mtime, change))
         self._written.pop(key, None)
         return path
 

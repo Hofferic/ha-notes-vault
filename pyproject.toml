@@ -25,6 +25,7 @@ ignore = ["ASYNC109", "ASYNC110", "ASYNC240", "B008", "B019", "D202", "D203", "D
 # directory deliberately is not an importable package of its own.
 "tests/*" = ["SLF001", "PLR2004", "INP001"]
 "tools/*" = ["INP001", "T20"]
+"tests/bench_vault.py" = ["SLF001", "PLR2004", "INP001", "T20"]
 
 [tool.ruff.lint.flake8-pytest-style]
 fixture-parentheses = false

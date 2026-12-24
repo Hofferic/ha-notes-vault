@@ -701,8 +701,8 @@ const toast = (message) =>
 
 const keepDraft = (session) => {
   if (!dirty(session)) return;
-  const { key, draft, base, mtime, exists, versionKept } = session;
-  drafts.set(key, { draft, base, mtime, exists, versionKept });
+  const { key, draft, base, mtime, hash, exists, versionKept } = session;
+  drafts.set(key, { draft, base, mtime, hash, exists, versionKept });
   toast("Unsaved note kept. Open it again to continue.");
   for (const note of liveNotes) note._draftsChanged(key);
 };
@@ -1417,7 +1417,10 @@ class NotesVaultNote extends HTMLElement {
       const result = await this.hass.callWS({ type: "notes_vault/get", ...target });
       if (target !== this._target || state !== this._state || state.session || busy()) return;
       // Our own saves end up here too, and match what's already shown.
-      if (result.mtime === state.mtime && result.note === state.note && result.exists === state.exists) return;
+      if (result.note === state.note && result.exists === state.exists) {
+        Object.assign(state, { mtime: result.mtime, hash: result.hash });
+        return;
+      }
       this._state = { ...result, canEdit: state.canEdit, notice: state.notice };
       this._render();
     } catch (err) {
@@ -1436,9 +1439,14 @@ class NotesVaultNote extends HTMLElement {
     } catch (err) {
       return;
     }
-    if (!idle() || result.mtime === session.mtime) return;
+    if (!idle()) return;
+    if (result.hash === session.hash && result.exists === session.exists) {
+      // Home Assistant only rewrote the properties.
+      session.mtime = result.mtime;
+      return;
+    }
     const text = result.note || result.template?.body || "";
-    Object.assign(session, { draft: text, base: text, mtime: result.mtime, exists: result.exists, conflict: false, error: undefined });
+    Object.assign(session, { draft: text, base: text, mtime: result.mtime, hash: result.hash, exists: result.exists, conflict: false, error: undefined });
     Object.assign(this._state, result, { templates: undefined });
     this._editor?.setValue(text);
     this._render();
@@ -1453,7 +1461,7 @@ class NotesVaultNote extends HTMLElement {
     // The version being edited, so a save can't silently replace a change made
     // meanwhile by an assistant, Obsidian or another tab.
     const mtime = session.exists ? (session.mtime ?? null) : null;
-    const message = { type: "notes_vault/set", note, mtime, ...session.target };
+    const message = { type: "notes_vault/set", note, mtime, hash: session.hash, ...session.target };
     // The first save of an edit session keeps a copy of what it overwrites.
     if (!session.versionKept) message.keep_version = true;
     const hass = this.hass;
@@ -1462,7 +1470,7 @@ class NotesVaultNote extends HTMLElement {
       try {
         const result = await hass.callWS(message);
         const created = !session.exists;
-        Object.assign(session, { base: note, mtime: result.mtime, exists: result.exists ?? true, versionKept: true, error: undefined });
+        Object.assign(session, { base: note, mtime: result.mtime, hash: result.hash, exists: result.exists ?? true, versionKept: true, error: undefined });
         this._saved(session, result, created);
         return result;
       } catch (err) {
@@ -1640,7 +1648,7 @@ class NotesVaultNote extends HTMLElement {
     }
     Object.assign(state, { templates, templateName, notice: undefined });
     // What's on disk, or the template a new note starts from: nothing to save yet.
-    this._open({ draft, base: draft, mtime: state.mtime, exists: state.exists, versionKept: !state.exists }, focus);
+    this._open({ draft, base: draft, mtime: state.mtime, hash: state.hash, exists: state.exists, versionKept: !state.exists }, focus);
   }
 
   _open(fields, focus) {
@@ -1694,7 +1702,7 @@ class NotesVaultNote extends HTMLElement {
     const target = this._target;
     let job = this._ticks;
     if (!job?.pending || job.target !== target || job.failed) {
-      job = this._ticks = { target, mtime: state.mtime ?? null, pending: 0, chain: Promise.resolve() };
+      job = this._ticks = { target, mtime: state.mtime ?? null, hash: state.hash, pending: 0, chain: Promise.resolve() };
     }
     const hass = this.hass;
     job.pending += 1;
@@ -1703,9 +1711,10 @@ class NotesVaultNote extends HTMLElement {
       let problem;
       try {
         if (!job.failed) {
-          const result = await hass.callWS({ type: "notes_vault/set", note, mtime: job.mtime, ...target });
+          const result = await hass.callWS({ type: "notes_vault/set", note, mtime: job.mtime, hash: job.hash, ...target });
           job.mtime = result.mtime;
-          if (target === this._target && !this._state.session) this._state.mtime = result.mtime;
+          job.hash = result.hash;
+          if (target === this._target && !this._state.session) Object.assign(this._state, { mtime: result.mtime, hash: result.hash });
         }
       } catch (err) {
         job.failed = true;
@@ -2016,7 +2025,7 @@ class NotesVaultNote extends HTMLElement {
     pendingSaves += 1;
     try {
       // Only over the version that was being read, and with a copy of it in the trash.
-      await this.hass.callWS({ type: "notes_vault/set", note: past.note, mtime: state.mtime ?? null, keep_version: true, ...this._target });
+      await this.hass.callWS({ type: "notes_vault/set", note: past.note, mtime: state.mtime ?? null, hash: state.hash, keep_version: true, ...this._target });
     } catch (err) {
       Object.assign(past, {
         restoring: false,

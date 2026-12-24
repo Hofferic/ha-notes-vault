@@ -82,7 +82,8 @@ async def test_note_survives_regeneration(
     assert note.frontmatter["bulb"] == "E27"
     assert "mine" in note.frontmatter["tags"]
     assert "ha/light" not in note.frontmatter["tags"]
-    assert note.frontmatter["name"] == "Main light"
+    # Home Assistant puts the device's name in front.
+    assert note.frontmatter["name"] == "Ceiling lamp Main light"
 
 
 async def test_unchanged_files_are_not_rewritten(

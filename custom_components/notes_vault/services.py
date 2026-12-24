@@ -10,6 +10,8 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import timedelta
 from typing import Any
@@ -31,9 +33,17 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.service import async_register_admin_service
 from yarl import URL
 
-from .const import DOMAIN, IMAGE_URL
+from .const import CONF_REQUIRE_HASH, DOMAIN, IMAGE_URL
+from .edits import (
+    OPERATIONS,
+    EditError,
+    HashRequiredError,
+    content_hash,
+    outline,
+    read_section,
+)
 from .images import MAX_IMAGE, async_read_image
-from .manager import LockedFolderError, NotesVault, loaded_manager
+from .manager import Change, LockedFolderError, NotesVault, loaded_manager
 from .vault import (
     IMAGE_FOLDER,
     IMAGE_TYPES,
@@ -42,8 +52,11 @@ from .vault import (
     FileInfo,
     InvalidPathError,
     NotFoundError,
+    StaleError,
+    VaultError,
     is_file_name,
     is_image_name,
+    parse_note,
 )
 
 ATTR_ENTITY_ID = "entity_id"
@@ -60,6 +73,10 @@ ATTR_RECURSIVE = "recursive"
 ATTR_URL = "url"
 ATTR_DATA = "data"
 ATTR_NAME = "name"
+ATTR_EXPECTED_HASH = "expected_hash"
+ATTR_SECTION = "section"
+ATTR_EDITS = "edits"
+ATTR_PROPERTIES = "properties"
 
 #: How long a site gets to send a picture.
 DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=60)
@@ -73,7 +90,7 @@ TARGET_SCHEMA = {
     vol.Exclusive(ATTR_AREA_ID, "target"): cv.string,
 }
 
-GET_NOTE_SCHEMA = vol.Schema(TARGET_SCHEMA)
+GET_NOTE_SCHEMA = vol.Schema({**TARGET_SCHEMA, vol.Optional(ATTR_SECTION): cv.string})
 GET_TEMPLATE_SCHEMA = vol.Schema({**TARGET_SCHEMA, vol.Optional("template"): cv.string})
 LIST_TEMPLATES_SCHEMA = vol.Schema(
     {vol.Optional("applies_to"): vol.In(["entity", "device", "area"])}
@@ -83,17 +100,47 @@ SET_NOTE_SCHEMA = vol.Schema(
         **TARGET_SCHEMA,
         vol.Required(ATTR_NOTE): cv.string,
         vol.Optional(ATTR_APPEND, default=False): cv.boolean,
+        vol.Optional(ATTR_EXPECTED_HASH): cv.string,
     }
 )
-READ_FILE_SCHEMA = vol.Schema({vol.Required(ATTR_PATH): cv.string})
+EDIT_SCHEMA = vol.Schema(
+    {
+        vol.Required("op"): vol.In(OPERATIONS),
+        vol.Optional(ATTR_SECTION): cv.string,
+        vol.Optional(ATTR_CONTENT): cv.string,
+        vol.Optional("old_text"): cv.string,
+        vol.Optional("new_text"): cv.string,
+        vol.Optional(ATTR_EXPECTED_HASH): cv.string,
+    }
+)
+EDIT_NOTE_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            **TARGET_SCHEMA,
+            vol.Exclusive(ATTR_PATH, "target"): cv.string,
+            vol.Optional(ATTR_EDITS, default=list): vol.All(
+                cv.ensure_list, [EDIT_SCHEMA]
+            ),
+            vol.Optional(ATTR_PROPERTIES, default=dict): dict,
+            vol.Optional(ATTR_EXPECTED_HASH): cv.string,
+        }
+    ),
+    cv.has_at_least_one_key(ATTR_ENTITY_ID, ATTR_DEVICE_ID, ATTR_AREA_ID, ATTR_PATH),
+)
+READ_FILE_SCHEMA = vol.Schema(
+    {vol.Required(ATTR_PATH): cv.string, vol.Optional(ATTR_SECTION): cv.string}
+)
 WRITE_FILE_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_PATH): cv.string,
         vol.Required(ATTR_CONTENT): cv.string,
         vol.Optional(ATTR_APPEND, default=False): cv.boolean,
+        vol.Optional(ATTR_EXPECTED_HASH): cv.string,
     }
 )
-DELETE_FILE_SCHEMA = vol.Schema({vol.Required(ATTR_PATH): cv.string})
+DELETE_FILE_SCHEMA = vol.Schema(
+    {vol.Required(ATTR_PATH): cv.string, vol.Optional(ATTR_EXPECTED_HASH): cv.string}
+)
 LIST_FILES_SCHEMA = vol.Schema(
     {
         vol.Optional(ATTR_FOLDER, default=""): cv.string,
@@ -152,6 +199,41 @@ def _not_found(path: str) -> ServiceValidationError:
         translation_key="file_not_found",
         translation_placeholders={"path": path},
     )
+
+
+@contextmanager
+def _change_errors() -> Iterator[None]:
+    """Say why a change was refused, in words an assistant can act on."""
+    try:
+        yield
+    except HashRequiredError as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="hash_required",
+            translation_placeholders={"target": str(err)},
+        ) from err
+    except StaleError as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="note_changed",
+            translation_placeholders={"target": str(err)},
+        ) from err
+    except EditError as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="edit_failed",
+            translation_placeholders={"error": str(err)},
+        ) from err
+
+
+def only_section(result: dict[str, Any], key: str, section: str | None) -> None:
+    """Leave only one section of the text under `key`, and what goes with that."""
+    if not section:
+        return
+    text = read_section(result[key], section)
+    result[key] = text
+    result["hash"] = content_hash(text)
+    result["sections"] = outline(text)
 
 
 def _image_error(key: str, **placeholders: str) -> ServiceValidationError:
@@ -214,7 +296,13 @@ def _image_name(text: str) -> str:
     return text.partition("|")[0].strip().removeprefix(f"{IMAGE_FOLDER}/")
 
 
-def _write_file(manager: NotesVault, path: str, content: str, append: bool) -> bool:
+def _write_file(
+    manager: NotesVault,
+    path: str,
+    content: str,
+    append: bool,
+    expected_hash: str | None = None,
+) -> bool:
     """Write a file for the write_file action. Runs in the executor.
 
     Appending adds a line break if the file doesn't end with one. Overwriting keeps
@@ -224,13 +312,39 @@ def _write_file(manager: NotesVault, path: str, content: str, append: bool) -> b
     full = vault.resolve(path)
     if full.is_dir() or any(parent.is_file() for parent in full.parents):
         raise ConflictError(path)
-    if append and vault.exists(path):
-        existing = vault.read_text(path)
-        sep = "" if not existing or existing.endswith("\n") else "\n"
+    existing = vault.read_text(path) if vault.exists(path) else ""
+    if expected_hash and expected_hash != content_hash(existing):
+        raise StaleError(path)
+    if append and existing:
+        sep = "" if existing.endswith("\n") else "\n"
         return vault.write_text(path, existing + sep + content)
-    if vault.exists(path) and vault.read_text(path) != content:
+    if existing.strip() and existing != content:
+        if manager.options[CONF_REQUIRE_HASH] and not expected_hash:
+            raise HashRequiredError(path)
         vault.keep_version(path)
     return vault.write_text(path, content)
+
+
+async def async_edit(
+    manager: NotesVault, target: Mapping[str, Any], change: Change
+) -> dict[str, Any]:
+    """Change the note of an object or at a path, and return where and its new hash."""
+    try:
+        with _change_errors():
+            if not change.edits and not change.properties and change.content is None:
+                raise EditError("Pass 'edits', 'properties' or both.")
+            if path := target.get(ATTR_PATH):
+                path = await manager.async_change_file(path, change, source="service")
+            else:
+                path = await manager.async_change_note(
+                    _target(manager, target), change, source="service"
+                )
+    except NotFoundError as err:
+        raise _not_found(str(err)) from err
+    except VaultError as err:
+        raise _bad_path(str(err)) from err
+    note = await manager.hass.async_add_executor_job(manager.vault.read_note, path)
+    return {"path": path, "hash": content_hash(note.body)}
 
 
 @callback
@@ -239,19 +353,37 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def get_note(call: ServiceCall) -> ServiceResponse:
         manager = _manager(hass)
-        return await manager.async_get_note(_target(manager, call.data))
+        result = await manager.async_get_note(_target(manager, call.data))
+        with _change_errors():
+            only_section(result, "note", call.data.get(ATTR_SECTION))
+        return result
 
     async def set_note(call: ServiceCall) -> ServiceResponse:
         manager = _manager(hass)
-        result = await manager.async_set_note(
-            _target(manager, call.data),
+        change = Change(
             call.data[ATTR_NOTE],
             append=call.data[ATTR_APPEND],
-            source="service",
+            expected_hash=call.data.get(ATTR_EXPECTED_HASH),
+            require_hash=manager.options[CONF_REQUIRE_HASH],
             # An assistant replacing a note can't take back what it overwrote, so
             # the previous version goes to the trash.
             keep_previous=True,
         )
+        with _change_errors():
+            result = await manager.async_set_note(
+                _target(manager, call.data), change, source="service"
+            )
+        return result if call.return_response else None
+
+    async def edit_note(call: ServiceCall) -> ServiceResponse:
+        manager = _manager(hass)
+        change = Change(
+            edits=call.data[ATTR_EDITS],
+            properties=call.data[ATTR_PROPERTIES],
+            expected_hash=call.data.get(ATTR_EXPECTED_HASH),
+            keep_previous=True,
+        )
+        result = await async_edit(manager, call.data, change)
         return result if call.return_response else None
 
     async def read_file(call: ServiceCall) -> ServiceResponse:
@@ -267,7 +399,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
             raise _bad_path(path) from err
         except NotFoundError as err:
             raise _not_found(path) from err
-        return {"path": info.path, "content": text, "mtime": info.mtime}
+        result = {
+            "path": info.path,
+            "content": text,
+            "mtime": info.mtime,
+            "hash": content_hash(text),
+        }
+        if info.path.endswith(MARKDOWN_SUFFIX):
+            result["sections"] = outline(parse_note(text).body)
+            with _change_errors():
+                only_section(result, "content", call.data.get(ATTR_SECTION))
+        return result
 
     async def write_file(call: ServiceCall) -> ServiceResponse:
         manager = _manager(hass)
@@ -275,12 +417,18 @@ def async_setup_services(hass: HomeAssistant) -> None:
         content = call.data[ATTR_CONTENT]
 
         try:
-            async with manager.lock:
-                created = await hass.async_add_executor_job(
-                    _write_file, manager, path, content, call.data[ATTR_APPEND]
-                )
-                if created:
-                    await hass.async_add_executor_job(manager.index_file, path)
+            with _change_errors():
+                async with manager.lock:
+                    created = await hass.async_add_executor_job(
+                        _write_file,
+                        manager,
+                        path,
+                        content,
+                        call.data[ATTR_APPEND],
+                        call.data.get(ATTR_EXPECTED_HASH),
+                    )
+                    if created:
+                        await hass.async_add_executor_job(manager.index_file, path)
         except (InvalidPathError, ConflictError) as err:
             raise _bad_path(path) from err
         norm = manager.vault.normalize(path)
@@ -293,7 +441,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
         try:
             # The same path as the panel's delete, so the generated folders stay
             # protected from an assistant too.
-            await manager.async_delete(path)
+            with _change_errors():
+                await manager.async_delete(path, call.data.get(ATTR_EXPECTED_HASH))
         except LockedFolderError as err:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
@@ -363,6 +512,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     # administrator: the vault can hold anything, not just notes on entities.
     for name, func, schema, response in (
         ("set_note", set_note, SET_NOTE_SCHEMA, optional),
+        ("edit_note", edit_note, EDIT_NOTE_SCHEMA, optional),
         ("read_file", read_file, READ_FILE_SCHEMA, only),
         ("write_file", write_file, WRITE_FILE_SCHEMA, optional),
         ("delete_file", delete_file, DELETE_FILE_SCHEMA, SupportsResponse.NONE),

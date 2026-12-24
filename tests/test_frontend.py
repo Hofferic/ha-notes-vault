@@ -26,4 +26,4 @@ def test_script_url_follows_the_newest_bundle(
         (tmp_path / name).write_text("")
         os.utime(tmp_path / name, (mtime, mtime))
     with patch("custom_components.notes_vault.FRONTEND_DIR", tmp_path):
-        assert _script_url().endswith(f"/{FRONTEND_SCRIPT}?v={version}")
+        assert f"/{FRONTEND_SCRIPT}?v={version}&release=" in _script_url()

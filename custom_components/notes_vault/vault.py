@@ -263,7 +263,7 @@ def parse_note(text: str) -> Note:
     raw = match.group(1) or ""
     body = text[match.end() :]
     try:
-        data = yaml.load(raw, _YAML_LOADER) if raw.strip() else {}  # noqa: S506
+        data = yaml.load(raw, _YAML_LOADER) if raw.strip() else {}
     except (yaml.YAMLError, ValueError, TypeError, RecursionError):
         # Not only YAMLError: a date like 2024-02-30 is a ValueError.
         return Note({}, body, valid=False, raw=match.group(0))

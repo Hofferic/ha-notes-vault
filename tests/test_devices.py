@@ -14,7 +14,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.notes_vault import manager as manager_module
-from custom_components.notes_vault.manager import NotesVault
+from custom_components.notes_vault.manager import Change, NotesVault
 from custom_components.notes_vault.vault import parse_note
 
 DEVICES = "Home Assistant/Devices"
@@ -58,7 +58,7 @@ async def test_split_device_is_one_note(
     )
     # What 2026.9's migration leaves behind: both parts point at the old device.
     for device in (main, part):
-        reg.devices[device.id] = attr.evolve(device, composite_device_id="old")
+        reg._devices[device.id] = attr.evolve(device, composite_device_id="old")
     await manager.async_sync()
 
     notes = sorted(p.name for p in (vault_dir / DEVICES).glob("Proxy*.md"))
@@ -150,7 +150,7 @@ async def test_automation_links_split_device_note(
         name="Proxy",
     )
     for device in (main, part):
-        reg.devices[device.id] = attr.evolve(device, composite_device_id="old")
+        reg._devices[device.id] = attr.evolve(device, composite_device_id="old")
     assert await async_setup_component(
         hass,
         "script",
@@ -198,7 +198,7 @@ async def test_kept_note_on_skipped_device_is_writable(
     assert (await manager.async_get_note(("device", repo.id)))["note"] == (
         "Arms when both are out."
     )
-    await manager.async_set_note(("device", repo.id), "No siren.", append=True)
+    await manager.async_set_note(("device", repo.id), Change("No siren.", append=True))
 
     note = parse_note((vault_dir / f"{DEVICES}/Alarmo.md").read_text())
     assert note.body.strip() == "Arms when both are out.\n\nNo siren."
@@ -231,7 +231,7 @@ async def test_numeric_model_does_not_stop_the_sync(
         config_entry_id=entry.entry_id, identifiers={("traeger", "g")}
     )
     # Registering makes it a string now, but the stored registry is loaded as it is.
-    reg.devices[device.id] = attr.evolve(device, model=2104)
+    reg._devices[device.id] = attr.evolve(device, model=2104, name=None)
     await manager.async_sync()
     note = parse_note((vault_dir / f"{DEVICES}/2104.md").read_text())
     assert note.frontmatter["name"] == "2104"

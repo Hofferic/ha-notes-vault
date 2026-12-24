@@ -9,6 +9,10 @@ get_note:
     area_id:
       selector:
         area:
+    section:
+      example: "Settings"
+      selector:
+        text:
 
 set_note:
   fields:
@@ -30,6 +34,36 @@ set_note:
       default: false
       selector:
         boolean:
+    expected_hash:
+      selector:
+        text:
+
+edit_note:
+  fields:
+    entity_id:
+      selector:
+        entity:
+    device_id:
+      selector:
+        device:
+    area_id:
+      selector:
+        area:
+    path:
+      example: "Projects/Garden irrigation.md"
+      selector:
+        text:
+    edits:
+      example: '[{"op": "append", "section": "Log", "content": "- 2026-01-10: new battery"}]'
+      selector:
+        object:
+    properties:
+      example: '{"tags": ["garden"]}'
+      selector:
+        object:
+    expected_hash:
+      selector:
+        text:
 
 get_template:
   fields:
@@ -64,6 +98,10 @@ read_file:
       example: "Home Assistant/Entities/light.kitchen.md"
       selector:
         text:
+    section:
+      example: "Settings"
+      selector:
+        text:
 
 write_file:
   fields:
@@ -81,11 +119,17 @@ write_file:
       default: false
       selector:
         boolean:
+    expected_hash:
+      selector:
+        text:
 
 delete_file:
   fields:
     path:
       required: true
+      selector:
+        text:
+    expected_hash:
       selector:
         text:
 

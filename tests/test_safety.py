@@ -12,6 +12,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.notes_vault.const import DAV_URL, DOMAIN
+from custom_components.notes_vault.edits import content_hash
 from custom_components.notes_vault.manager import NotesVault
 from custom_components.notes_vault.vault import Vault
 
@@ -90,13 +91,26 @@ async def test_replaced_note_is_kept(
     await _call(hass, "set_note", entity_id=LAMP, note="More.", append=True)
     assert _trash(vault_dir) == []
 
-    await _call(hass, "set_note", entity_id=LAMP, note="Rewritten.")
+    now = await _call(hass, "get_note", entity_id=LAMP)
+    await _call(
+        hass,
+        "set_note",
+        entity_id=LAMP,
+        note="Rewritten.",
+        expected_hash=now["hash"],
+    )
     (kept,) = _trash(vault_dir)
     assert kept.startswith(f"{LAMP} (")
     assert "Bulb is an E27.\n\nMore." in (vault_dir / ".trash" / kept).read_text()
 
     await _call(hass, "write_file", path="Network.md", content="VLAN 10")
-    await _call(hass, "write_file", path="Network.md", content="VLAN 20")
+    await _call(
+        hass,
+        "write_file",
+        path="Network.md",
+        content="VLAN 20",
+        expected_hash=content_hash("VLAN 10"),
+    )
     assert any(n.startswith("Network (") for n in _trash(vault_dir))
 
 

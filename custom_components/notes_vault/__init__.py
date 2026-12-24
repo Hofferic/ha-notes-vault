@@ -43,9 +43,7 @@ def _script_url() -> str:
     version = int(max(f.stat().st_mtime for f in FRONTEND_DIR.glob("*.js")))
     # The release goes along so the script can say which one it is.
     manifest = json.loads((Path(__file__).parent / "manifest.json").read_text())
-    return (
-        f"{FRONTEND_URL}/{FRONTEND_SCRIPT}?v={version}&release={manifest['version']}"
-    )
+    return f"{FRONTEND_URL}/{FRONTEND_SCRIPT}?v={version}&release={manifest['version']}"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

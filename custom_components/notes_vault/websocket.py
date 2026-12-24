@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 
 from .const import CONF_WEBDAV, DAV_COLLECTION, DAV_URL
-from .manager import DocKey, LockedFolderError, NotesVault, loaded_manager
+from .manager import Change, DocKey, LockedFolderError, NotesVault, loaded_manager
 from .vault import ConflictError, NotFoundError, StaleError, VaultError
 
 _TARGET = {
@@ -143,6 +143,9 @@ async def ws_get(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
         # The modification time of the version being edited, null for a new note.
         # Without it the save overwrites whatever is there.
         vol.Optional("mtime"): vol.Any(None, vol.Coerce(float)),
+        # The hash of its text, which is what counts if it's there: Home Assistant
+        # rewriting the properties of a note changes the file, but not the text.
+        vol.Optional("hash"): str,
         # Copy what is being replaced to the trash first.
         vol.Optional("keep_version", default=False): bool,
         **_TARGET_OR_PATH,
@@ -153,23 +156,16 @@ async def ws_get(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
 @_with_manager
 async def ws_set(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
     """Replace the note of an entity, device or area, or of any note by path."""
-    check = "mtime" in msg
-    if "path" in msg:
-        return await manager.async_set_file(
-            msg["path"],
-            msg["note"],
-            check_mtime=check,
-            mtime=msg.get("mtime"),
-            keep_previous=msg["keep_version"],
-        )
-    return await manager.async_set_note(
-        _target(manager, msg),
+    change = Change(
         msg["note"],
-        source="ui",
-        check_mtime=check,
+        expected_hash=msg.get("hash"),
+        check_mtime="mtime" in msg and "hash" not in msg,
         mtime=msg.get("mtime"),
         keep_previous=msg["keep_version"],
     )
+    if "path" in msg:
+        return await manager.async_set_file(msg["path"], change)
+    return await manager.async_set_note(_target(manager, msg), change)
 
 
 @websocket_api.websocket_command(
