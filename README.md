@@ -29,7 +29,7 @@ Every home has facts that live nowhere: which breaker the boiler is on, when the
 
 Notes Vault gives Home Assistant a notes vault, with a generated note for every entity, device, area and integration. You write in it from the Home Assistant UI, your assistant reads and writes it through Home Assistant actions, and because it's a plain Obsidian-format folder you can open it in Obsidian too.
 
-> **This is a fork** of [FezVrasta/ha-notes-vault](https://github.com/FezVrasta/ha-notes-vault), which hasn't changed since November 2026. It builds on [Cyborgy321's fork](https://github.com/Cyborgy321/ha-notes-vault) (reading view, tables, pictures, files, diagrams, history), with fixes from [jrigling](https://github.com/jrigling/ha-notes-vault), [davbebawy](https://github.com/davbebawy/ha-notes-vault) and [thoppa](https://github.com/thoppa/ha-notes-vault). New here: [tools for Home Assistant's own MCP server](#tools-over-mcp), [edits to part of a note, and hashes that stop outdated ones](#changing-notes-safely), a panel that stays fast with thousands of notes, and photos stored without the place they were taken.
+> **This is a fork** of [FezVrasta/ha-notes-vault](https://github.com/FezVrasta/ha-notes-vault), which hasn't changed since November 2026. It builds on [Cyborgy321's fork](https://github.com/Cyborgy321/ha-notes-vault) (reading view, tables, pictures, files, diagrams, history), with fixes from [jrigling](https://github.com/jrigling/ha-notes-vault), [davbebawy](https://github.com/davbebawy/ha-notes-vault) and [thoppa](https://github.com/thoppa/ha-notes-vault). New here: [tools for Home Assistant's own MCP server](#tools-over-mcp), [edits to part of a note, and hashes that stop outdated ones](#changing-notes-safely), a panel that stays fast with thousands of notes, [edits that are combined](#when-two-change-the-same-note) instead of refused, a logbook button, views of what changed and what needs care, a German UI, and photos stored without the place they were taken.
 >
 > It has the same domain and the same vault, so it installs over any of them. Back up first.
 
@@ -108,6 +108,19 @@ In the reading view you can copy code blocks and table cells. Administrators can
 
 The version of a note from before each edit session is kept in the vault's `.trash/` folder for 30 days. If you close a dialog with unsaved text, it is kept until you reload the page, and you're offered the chance to resume.
 
+**Add log entry**, below a note on an entity, device or area, adds a line with today's date to its logbook section, such as "Battery log" in the template. If there is none, it starts one.
+
+Two buttons at the top of the panel list what's in the vault another way:
+
+- **Recently changed:** the notes changed last, when, and whether it was you in Home Assistant, an assistant, an action, or a sync client. Needs [the log of changes](#the-log-of-changes).
+- **Needs care:** notes whose latest "as of 2026-01-10" (or "Stand 2026-01-10") is over 180 days old, links to notes that don't exist, notes on things no longer in Home Assistant, and devices and areas nobody wrote about.
+
+The UI is in English and German, after the language in your profile.
+
+### When two change the same note
+
+If a note changes elsewhere while you're editing it, both changes are kept as long as they aren't in the same place, and the panel says so. If they are, it shows both versions of each such place, and you pick yours, the other, or both. Nothing is written until you do.
+
 ## For your AI assistant
 
 Assistants that work on Home Assistant are good at reading the current state and bad at remembering anything else. The registries say a device exists; they don't say it's in the attic, that a firmware update bricked it once, or that you already tried lowering the flow temperature. The vault is where that goes.
@@ -136,12 +149,21 @@ Home Assistant's own [MCP server](https://www.home-assistant.io/integrations/mcp
 | Tool | Does |
 | --- | --- |
 | `notes_vault__search` | Find notes containing every word of a query |
-| `notes_vault__read` | Read the note of an entity, device or area, or any note by path, or one section of it |
+| `notes_vault__read` | Read the note of an entity, device or area, or any note by path, or one section of it. With `context`, also the notes on its device, area, integration and what it uses |
+| `notes_vault__read_folder` | Read every note in a folder |
 | `notes_vault__edit` | Change part of a note, or its properties |
 | `notes_vault__write` | Create a note, or replace its text |
 | `notes_vault__list` | List a folder |
 | `notes_vault__move` | Rename or move a note, and every link to it |
 | `notes_vault__delete` | Move a note to the trash |
+| `notes_vault__history` | List the past versions of a note, or read one |
+| `notes_vault__restore` | Bring a past version back |
+| `notes_vault__recent` | What changed lately, and what changed it |
+| `notes_vault__review` | What needs care: old "as of" dates, broken links, removed things, devices and areas without a note |
+
+If you keep rules for assistants in the vault, name that note or folder under **Read first** in the [options](#options). The tools then tell every assistant to read it before anything else, with or without the skill.
+
+Text from an assistant that looks like a password, key or token is refused, with a hint to write down where it's kept instead. This goes by the form of the text, so it's a safety net and not a guarantee. You can turn it off in the options.
 
 ### Changing notes safely
 
@@ -169,6 +191,7 @@ Any MCP server that can call actions with response data can use these, and so ca
 | --- | --- |
 | `get_note` / `set_note` | Read, replace or append to the note of an entity, device or area |
 | `edit_note` | Change part of a note, by its target or its path |
+| `add_log_entry` | Add a dated line to the logbook of a note, for an automation or an NFC tag |
 | `search` | Find notes containing every word of a query |
 | `get_template` / `list_templates` | The template that fits something, or all of them |
 | `read_file` / `write_file` / `delete_file` / `list_files` | Any file in the vault |
@@ -222,7 +245,7 @@ Bulb is an E27, 2700K. Replaced 2026-01-10.
 - **Removing something keeps what you wrote.** Its note stays, marked `ha_removed: true`. Only notes nobody wrote in are deleted.
 - **`Index.md` lists every note with something written in it**, the quickest way to see what you or an assistant have written down, and links the views and templates at the top. It's regenerated; don't edit it.
 - **Everything outside `Home Assistant/` is yours** and never touched.
-- **Nothing is lost by accident.** Deleted notes and folders go to `.trash/`, the same folder Obsidian uses, and stay there for 30 days. So does the old version of anything an assistant replaces, and the version of a note from before you edited it. A save based on an outdated version (you had the note open while an assistant or Obsidian changed it) is refused instead of overwriting the newer change.
+- **Nothing is lost by accident.** Deleted notes and folders go to `.trash/`, the same folder Obsidian uses, and stay there for 30 days. So does the old version of anything an assistant replaces, and the version of a note from before you edited it. A save based on an outdated version (you had the note open while an assistant or Obsidian changed it) is [combined with the newer change](#when-two-change-the-same-note) instead of overwriting it.
 
 ## The log of changes
 
@@ -232,7 +255,7 @@ Every change to a note is recorded in a Git repository on your Home Assistant, w
 - It holds the text of the vault: notes, Bases, canvases and `.txt` files. Pictures, attached files, the trash and Obsidian's settings are left out.
 - It's in `.storage/notes_vault.git` in the config directory, next to the vault rather than in it, so sync clients can't see it. It's part of your backups.
 - **Deleted text stays in the log.** To erase it all, delete that folder; a new log starts with the next change.
-- It doesn't say which person made a change, only what changed and when.
+- It says what made a change (the UI, an assistant over MCP, an action, WebDAV, or Home Assistant itself), but not which person. A change made to the files directly has no such mark, and neither has anything from before v0.18.
 
 **History**, at the bottom of a note, lists its versions. Open one to see what changed in it: added lines are green, removed lines are red, and the edited words in a line are marked. **Show whole note** shows the note as it was, and **Restore this version** brings its text back. That's a change like any other: the text it replaces stays in the log and goes to the trash too, and properties and links in other notes stay as they are. It goes back up to 200 entries, and past renames. Administrators only, since a version can hold something that was taken out for a reason. For a deleted note, look in `.trash/` or use the terminal.
 
@@ -315,7 +338,9 @@ They're written once and then yours: change a view, delete one, and an update wo
 | Skip these integrations, labels, devices, entities | none | Skipping a device skips its entities |
 | Serve the vault over WebDAV | on | |
 | Keep a log of changes | on | See [The log of changes](#the-log-of-changes) |
+| Read first | none | A note or folder that assistants are told to read before anything else |
 | Protect notes from outdated changes | on | See [Changing notes safely](#changing-notes-safely) |
+| Keep assistants from writing passwords | on | Goes by what the text looks like |
 
 Filters only stop *empty* notes from being generated. Anything you've written in keeps its file.
 

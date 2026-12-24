@@ -9,10 +9,19 @@ Notes Vault keeps a Markdown note on every entity, device and area in Home Assis
 
 There are two ways to reach it, and they do the same things:
 
-- **Tools called `notes_vault__…`**, from Home Assistant's own MCP server (they may have a prefix of that server's). Use these if you have them: `search`, `read`, `edit`, `write`, `list`, `move`, `delete`.
+- **Tools called `notes_vault__…`**, from Home Assistant's own MCP server (they may have a prefix of that server's). Use these if you have them: `search`, `read`, `read_folder`, `edit`, `write`, `list`, `move`, `delete`, `history`, `restore`, `recent`, `review`.
 - **Home Assistant actions** (services) in the `notes_vault` domain, through any tool that can call actions. Every read returns response data, so call them with response data enabled.
 
 Below, actions are named. The tools match: `read` is `get_note` and `read_file`, `edit` is `edit_note`, `write` is `set_note` with the text of the whole note, by target or by `path`. Unlike `write_file`, it keeps the frontmatter; pass `properties` to change that.
+
+Only the tools can do these, so prefer them when you have them:
+
+- `read` with `context: true` also returns the notes on the device, area, integration and entities around the one you ask for. Use it when you start working on something; leave it out to read just the one note.
+- `read_folder` returns every note in a folder, for example the user's rules for assistants.
+- `history` and `restore` for past versions, `recent` for what changed lately and what changed it.
+- `review` lists what needs care: old "as of" dates, broken links, notes on removed things, devices and areas without a note. Report it, or work through it when asked. Don't fix it unasked.
+
+If a tool's description names a note to read first, read that before anything else.
 
 ## The loop
 
@@ -30,7 +39,7 @@ Write what Home Assistant doesn't already know and the next person (or agent) wo
 - What you tried that didn't work, and what finally did.
 - Maintenance: dated entries, like `- 2026-09-25: replaced the CR2032`.
 
-Don't write current state (it's stale in a minute and Home Assistant already has it), don't restate the frontmatter, and **never write secrets**: no alarm codes, lock PINs, passwords, tokens or Wi-Fi keys. Write where they're kept instead ("code is in the family password manager").
+Don't write current state (it's stale in a minute and Home Assistant already has it), don't restate the frontmatter, and **never write secrets**: no alarm codes, lock PINs, passwords, tokens or Wi-Fi keys. Text that looks like one is refused, but not everything is recognised. Write where they're kept instead ("code is in the family password manager").
 
 ## Calling the actions
 
@@ -39,6 +48,7 @@ Don't write current state (it's stale in a minute and Home Assistant already has
 | `get_note` | Read the note of one entity, device or area | no |
 | `set_note` | Replace, or append to (`append: true`), that note | yes |
 | `edit_note` | Change part of a note: `edits`, `properties`. Takes a target or a `path` | yes |
+| `add_log_entry` | Add a line with today's date to the logbook of a note: `text`. Takes a target or a `path` | yes |
 | `search` | Find notes containing **every** word of `query` (in path or content). `limit` (default 20), `folder` | yes |
 | `read_file` | Read any file by `path` | yes |
 | `write_file` | Create or overwrite a file (`append: true` to add to it). Missing folders are created | yes |

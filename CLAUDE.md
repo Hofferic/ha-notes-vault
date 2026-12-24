@@ -29,6 +29,9 @@ Other skills: `integration-tests`, `readme-style`, `brand-assets`, `cut-release`
 - **Nothing replaces text without a hash.** Every way for an assistant to change a note
   goes through `NotesVault._changed_text` or `_write_file`, which refuse an outdated or
   missing `expected_hash`. `vault.known()` is for reading only: it's shared.
+- **The panel says everything through `t("English text")`**, with the German in `TEXTS`
+  in `notes-vault.js`. A test fails if one is missing. `translations/de.json` may leave
+  out texts, but not add any.
 - The `homeassistant` floor in `hacs.json`, the pin in `requirements-test.txt` and
   `PYTHON_VERSION` in `.github/workflows/ci.yml` move together.
 
