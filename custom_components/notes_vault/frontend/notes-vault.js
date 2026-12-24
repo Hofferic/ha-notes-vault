@@ -196,6 +196,72 @@ const TEXTS = {
     "Summary": "Zusammenfassung",
     "Quote": "Zitat",
     "Ctrl": "Strg",
+    "This part of the note is gone.": "Diesen Teil der Notiz gibt es nicht mehr.",
+    "a view of the vault, which only administrators can see.": "eine Ansicht des Vaults, die nur Administratoren sehen.",
+    "View": "Ansicht",
+    "Filter": "Filtern",
+    "{shown} of {total}": "{shown} von {total}",
+    "1 entry": "1 Eintrag",
+    "{count} entries": "{count} Einträge",
+    "None": "Ohne",
+    "Nothing here.": "Nichts vorhanden.",
+    "This view can't be shown.": "Diese Ansicht lässt sich nicht anzeigen.",
+    "Loading the view…": "Ansicht wird geladen …",
+    "Path": "Pfad",
+    "Extension": "Endung",
+    "Size": "Größe",
+    "Changed": "Geändert",
+    "Created": "Erstellt",
+    "Tags": "Tags",
+    "Links": "Links",
+    "Backlinks": "Verweise",
+    "Floor": "Etage",
+    "Devices": "Geräte",
+    "Device": "Gerät",
+    "Entities": "Entitäten",
+    "Entities it touches": "Genutzte Entitäten",
+    "Entities without a device": "Entitäten ohne Gerät",
+    "Rooms": "Räume",
+    "Devices by room": "Geräte nach Raum",
+    "By room": "Nach Raum",
+    "By integration": "Nach Integration",
+    "All devices": "Alle Geräte",
+    "Automations, scripts and scenes": "Automationen, Skripte und Szenen",
+    "All": "Alle",
+    "No description": "Ohne Beschreibung",
+    "With labels": "Mit Labels",
+    "Most connected": "Am stärksten vernetzt",
+    "By size": "Nach Größe",
+    "Everything": "Alles",
+    "Your own notes": "Eigene Notizen",
+    "Removed from Home Assistant": "Aus Home Assistant entfernt",
+    "Devices with no room": "Geräte ohne Raum",
+    "Helpers": "Helfer",
+    "Devices without entities": "Geräte ohne Entitäten",
+    "manufacturer": "Hersteller",
+    "model": "Modell",
+    "integration": "Integration",
+    "area": "Bereich",
+    "device": "Gerät",
+    "domain": "Domain",
+    "description": "Beschreibung",
+    "mode": "Modus",
+    "labels": "Labels",
+    "ha_type": "Art",
+    "Average": "Mittel",
+    "Min": "Min.",
+    "Max": "Max.",
+    "Sum": "Summe",
+    "Range": "Spanne",
+    "Median": "Median",
+    "Stddev": "Standardabw.",
+    "Earliest": "Frühestes",
+    "Latest": "Spätestes",
+    "Checked": "Ja",
+    "Unchecked": "Nein",
+    "Empty": "Leer",
+    "Filled": "Anzahl",
+    "Unique": "Verschiedene",
     "Undo": "Rückgängig",
     "Redo": "Wiederholen",
     "Heading": "Überschrift",
@@ -717,7 +783,34 @@ const mdHref = (href) => href.replace(/\(/g, "%28").replace(/\)/g, "%29");
  * device or area. In the panel every link opens its note; elsewhere links go to the
  * entity's dialog or the device or area page, and other notes open in the panel.
  */
-const renderWikilinks = (text, links, { inPanel, canBrowse, notePaths, missing, pictures }) => {
+/** An embed on a line of its own. In the middle of a line there's no room for a note. */
+const EMBED_LINE = /^([ \t]*)!\[\[([^\]\n]+)\]\][ \t]*$/gm;
+const BASE_FILE = /^([^#|]*\.base)(?:#([^|]+))?(?:\\?\||$)/;
+/** Where a base goes, in a form that comes through Home Assistant's renderer. */
+const BASE_LINK = "#notes-vault-base=";
+
+/** Put the notes a note shows in it, as quotes under their name. `embeds` is the server's. */
+const expandEmbeds = (text, embeds, depth = 0) => {
+  if (!embeds || depth > 3 || !text.includes("![[")) return text;
+  const code = codeRanges(text);
+  return text.replace(EMBED_LINE, (match, indent, target, at) => {
+    const embed = embeds[target];
+    if (!embed || code.some(([from, to]) => at >= from && at < to)) return match;
+    const [link, label] = target.split(/\\?\|/);
+    const [name, ...parts] = link.split("#");
+    const part = parts.join(" › ").replace(/^\^.*/, "");
+    const title = label || [fileName(name) || fileName(embed.path), part].filter(Boolean).join(" › ");
+    const head = `**[[${embed.path.replace(/\.md$/, "")}|${title.replace(/[[\]|]/g, " ")}]]**`;
+    // A box to tick would have to change the other note.
+    const body =
+      embed.text === null
+        ? `*${t("This part of the note is gone.")}*`
+        : expandEmbeds(embed.text, embeds, depth + 1).replace(/^([\s>]*(?:[-*+]|\d+[.)])[ \t]+)\[([ xX])\](?=[ \t])/gm, (m, before, tick) => `${before}${tick === " " ? "☐" : "☑"}`);
+    return ["", head, "", ...body.split("\n"), ""].map((line, i, all) => (i && i < all.length - 1 ? `${indent}> ${line}` : line)).join("\n");
+  });
+};
+
+const renderWikilinks = (text, links, { inPanel, canBrowse, notePaths, missing, pictures, drawBases }) => {
   const code = codeRanges(text);
   return text.replace(WIKILINK, (match, bang, rawTarget, label, at) => {
     if (text[at - 1] === "\\" || code.some(([from, to]) => at >= from && at < to)) return match;
@@ -740,9 +833,10 @@ const renderWikilinks = (text, links, { inPanel, canBrowse, notePaths, missing, 
     if (bang) {
       // An Obsidian Base only renders in Obsidian: say what's there instead.
       const base = /^(.*?)\.base(?:#(.+))?$/.exec(match.slice(3, -2).split(/\\?\|/)[0].trim());
+      if (base && canBrowse && drawBases) return `[](${BASE_LINK}${encodeURIComponent(match.slice(3, -2)).replace(/[()]/g, escape)})`;
       if (base) {
         const name = base[2] || fileName(base[1]);
-        return `> *${escapeMd(name)}* is an Obsidian view. Open this note in Obsidian to see it.`;
+        return `> *${escapeMd(name)}*: ${t("a view of the vault, which only administrators can see.")}`;
       }
       return `*${escapeMd(label || fileName(target))}*`;
     }
@@ -1086,7 +1180,153 @@ const DIAGRAM_STYLE = `
 `;
 
 /** Styles for what's added inside ha-markdown's shadow root. */
+/* -- Bases ------------------------------------------------------------------------- */
+
+/** Views as last drawn, by note and base: the renderer draws a note again after a save. */
+const drawnBases = new Map();
+const BASE_KEEP_MS = 5000;
+/** Up to here the groups of a view start open. */
+const OPEN_ROWS = 60;
+
+const cellHtml = (hass, value) => {
+  if (value === null || value === undefined || value === "") return "";
+  if (Array.isArray(value)) return value.map((item) => cellHtml(hass, item)).filter(Boolean).join(", ");
+  if (typeof value === "boolean") return value ? "✓" : "–";
+  if (typeof value === "number") return escapeHtml(value.toLocaleString(hass.locale?.language));
+  if (typeof value === "string") return escapeHtml(value);
+  if (value.error) return `<span class="nv-bad" title="${escapeHtml(value.error)}">⚠</span>`;
+  if (value.type === "link") return value.path ? `<a href="${escapeHtml(panelHref(value.path))}">${escapeHtml(value.text)}</a>` : `<span class="nv-missing">${escapeHtml(value.text)}</span>`;
+  if (value.type === "url") return /^https?:\/\//.test(value.href) ? `<a href="${escapeHtml(value.href)}" target="_blank" rel="noreferrer noopener">${escapeHtml(value.text)}</a>` : escapeHtml(value.text);
+  if (value.type === "date") return escapeHtml(formatTime(hass, value.date));
+  if (value.type === "image") return PICTURE.test(value.name) ? `<img alt="" data-base-picture="${escapeHtml(value.name)}">` : escapeHtml(value.name);
+  return escapeHtml(value.text ?? "");
+};
+
+/** The rows of a view: a table, cards or a list. Any other kind is shown as a table. */
+const rowsHtml = (hass, result, group) => {
+  const { type, columns } = result;
+  const heads = columns.map((column) => escapeHtml(t(column.name)));
+  if (type === "cards" || type === "kanban") {
+    const card = ({ cells }) => {
+      const [first, ...rest] = cells.map((cell) => cellHtml(hass, cell));
+      return `<div class="nv-base-card" data-row><div class="nv-base-title">${first}</div>${rest.map((html, i) => (html ? `<div><span class="nv-base-label">${heads[i + 1]}</span> ${html}</div>` : "")).join("")}</div>`;
+    };
+    return `<div class="nv-base-cards">${group.rows.map(card).join("")}</div>`;
+  }
+  if (type === "list") return `<ul>${group.rows.map(({ cells }) => `<li data-row>${cells.map((cell) => cellHtml(hass, cell)).filter(Boolean).join(" · ")}</li>`).join("")}</ul>`;
+  const sums = group.summaries?.length
+    ? `<tfoot><tr>${columns.map((column, i) => `<td>${group.summaries.filter((sum) => sum.column === i).map((sum) => `<span class="nv-base-label">${escapeHtml(t(sum.name))}</span> ${cellHtml(hass, sum.value)}`).join(" ")}</td>`).join("")}</tr></tfoot>`
+    : "";
+  return `<div class="nv-base-scroll"><table><thead><tr>${heads.map((head) => `<th>${head}</th>`).join("")}</tr></thead><tbody>${group.rows
+    .map(({ cells }) => `<tr data-row>${cells.map((cell) => `<td>${cellHtml(hass, cell)}</td>`).join("")}</tr>`)
+    .join("")}</tbody>${sums}</table></div>`;
+};
+
+const baseHtml = (hass, result, filter) => {
+  const { views, view, groups, total, shown, grouped } = result;
+  const pick =
+    views.length > 1
+      ? `<select aria-label="${t("View")}">${views.map((name) => `<option value="${escapeHtml(name)}"${name === view ? " selected" : ""}>${escapeHtml(t(name))}</option>`).join("")}</select>`
+      : `<strong>${escapeHtml(t(view))}</strong>`;
+  const search = shown > 10 ? `<input type="search" placeholder="${t("Filter")}" aria-label="${t("Filter")}" value="${escapeHtml(filter)}">` : "";
+  const count = shown < total ? t("{shown} of {total}", { shown, total }) : t(total === 1 ? "1 entry" : "{count} entries", { count: total });
+  const body = groups.map((group) => {
+    const rows = rowsHtml(hass, result, group);
+    if (!grouped) return rows;
+    const name = cellHtml(hass, group.value) || t("None");
+    return `<details${shown <= OPEN_ROWS ? " open" : ""}><summary>${name} <span class="nv-base-label">${group.rows.length}</span></summary>${rows}</details>`;
+  });
+  return `<div class="nv-base-bar">${pick}${search}<span class="nv-base-label">${count}</span></div>${body.join("") || `<p class="nv-base-label">${t("Nothing here.")}</p>`}`;
+};
+
+/** Hide the rows without the words typed, and open the groups that have some. */
+const filterBase = (box, text) => {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = new Map();
+  for (const el of box.querySelectorAll("[data-row]")) {
+    const content = el.textContent.toLowerCase();
+    el.hidden = !words.every((word) => content.includes(word));
+    const group = el.closest("details");
+    if (group) groups.set(group, groups.get(group) || !el.hidden);
+  }
+  for (const [group, found] of groups) {
+    group.hidden = !found;
+    if (words.length) group.open = true;
+  }
+};
+
+const drawBase = async (box, hass, target, note) => {
+  const [, path, wanted = ""] = BASE_FILE.exec(target) || [null, target];
+  const key = `${note}\n${target}`;
+  const drawn = drawnBases.get(key) || { view: wanted, filter: "" };
+  drawnBases.set(key, drawn);
+  const show = () => {
+    if (drawn.box !== box) return;
+    box.innerHTML = drawn.error ? `<p class="nv-bad">${escapeHtml(t("This view can't be shown."))} ${escapeHtml(drawn.error)}</p>` : baseHtml(hass, drawn.result, drawn.filter);
+    if (drawn.filter) filterBase(box, drawn.filter);
+    for (const img of box.querySelectorAll("img[data-base-picture]")) pictureUrl(hass, img.dataset.basePicture).then((url) => (img.src = url), () => img.remove());
+  };
+  drawn.box = box;
+  if (drawn.result || drawn.error) show();
+  const load = async () => {
+    const view = drawn.view;
+    try {
+      const result = await hass.callWS({ type: "notes_vault/base", path: path.trim(), view, this: note || "", language: hass.locale?.language || "en" });
+      if (view !== drawn.view) return;
+      Object.assign(drawn, { result, error: null, at: Date.now() });
+    } catch (err) {
+      Object.assign(drawn, { result: null, error: said(err), at: Date.now() });
+    }
+    show();
+  };
+  box.addEventListener("change", (ev) => {
+    if (ev.target.tagName !== "SELECT") return;
+    Object.assign(drawn, { view: ev.target.value, filter: "" });
+    load();
+  });
+  box.addEventListener("input", (ev) => {
+    if (ev.target.type !== "search") return;
+    drawn.filter = ev.target.value;
+    filterBase(box, drawn.filter);
+  });
+  // Home Assistant's shortcuts are listening too.
+  box.addEventListener("keydown", (ev) => ev.stopPropagation());
+  if (!drawn.at || Date.now() - drawn.at > BASE_KEEP_MS) await load();
+};
+
+/** Put a base where the renderer left its mark. */
+const placeBase = (link, hass, note) => {
+  const target = decodeURIComponent(link.getAttribute("href").slice(BASE_LINK.length));
+  const box = document.createElement("div");
+  box.className = "nv-base";
+  box.innerHTML = `<p class="nv-base-label">${t("Loading the view…")}</p>`;
+  const paragraph = link.parentElement;
+  if (paragraph.tagName === "P" && paragraph.childElementCount === 1 && !paragraph.textContent.trim()) paragraph.replaceWith(box);
+  else link.replaceWith(box);
+  drawBase(box, hass, target, note);
+};
+
 const MD_STYLE = `
+  .nv-base { margin: 16px 0; font-size: var(--ha-font-size-m, 14px); }
+  .nv-base [hidden] { display: none !important; }
+  .nv-base-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .nv-base-bar select, .nv-base-bar input {
+    font: inherit; color: var(--primary-text-color); background: var(--card-background-color); padding: 6px 8px; min-width: 0;
+    border: 1px solid var(--divider-color); border-radius: var(--ha-border-radius-md, 8px);
+  }
+  .nv-base-bar input { flex: 1 1 120px; max-width: 280px; }
+  .nv-base-label { color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); font-weight: normal; }
+  .nv-base-scroll { overflow-x: auto; }
+  .nv-base table { width: 100%; border-collapse: collapse; display: table; }
+  .nv-base th, .nv-base td { text-align: start; vertical-align: top; padding: 6px 8px; border: 0; border-bottom: 1px solid var(--divider-color); overflow-wrap: anywhere; min-width: 5em; }
+  .nv-base th { color: var(--secondary-text-color); font-weight: var(--ha-font-weight-medium, 500); white-space: nowrap; }
+  .nv-base details { margin: 4px 0; }
+  .nv-base summary { cursor: pointer; padding: 6px 0; font-weight: var(--ha-font-weight-medium, 500); }
+  .nv-base-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+  .nv-base-card { border: 1px solid var(--divider-color); border-radius: var(--ha-border-radius-md, 8px); padding: 10px 12px; overflow-wrap: anywhere; }
+  .nv-base-title { font-weight: var(--ha-font-weight-medium, 500); }
+  .nv-base img { max-width: 100%; max-height: 160px; }
+  .nv-bad { color: var(--error-color); }
   ${FILE_STYLE}
   ${DIAGRAM_STYLE}
   .nv-diagram { margin: 16px 0; }
@@ -1200,7 +1440,7 @@ const copyButton = (label, getText, announce) => {
  * over: whatever is already done is left alone, so watching for re-renders can't
  * loop. A structure it doesn't recognise just stays plain.
  */
-const decorateMarkdown = (root, { hass, source, missing, onTick, announce }) => {
+const decorateMarkdown = (root, { hass, source, path, missing, onTick, announce }) => {
   const content = root.querySelector("ha-markdown-element");
   for (const img of root.querySelectorAll(`img[src*="${IMAGE_URL}/"]:not([data-np])`)) {
     img.dataset.np = "";
@@ -1220,6 +1460,7 @@ const decorateMarkdown = (root, { hass, source, missing, onTick, announce }) => 
     root.appendChild(style);
   }
   for (const link of content.querySelectorAll(`a[href^="${CALLOUT_LINK}"]`)) drawCallout(link);
+  for (const link of content.querySelectorAll(`a[href^="${BASE_LINK}"]`)) placeBase(link, hass, path);
   for (const pre of content.querySelectorAll("pre")) {
     if (pre.parentElement.classList.contains("nv-code") || pre.closest(".nv-diagram")) continue;
     if (pre.textContent.startsWith(DIAGRAM_MARK)) {
@@ -1237,7 +1478,7 @@ const decorateMarkdown = (root, { hass, source, missing, onTick, announce }) => 
     wrap.append(pre, copyButton(t("Copy code"), code, announce));
   }
   for (const cell of content.querySelectorAll("td, th")) {
-    if (cell.querySelector(":scope > .nv-copy") || !cell.textContent.trim() || cell.closest('table[role="presentation"]')) continue;
+    if (cell.querySelector(":scope > .nv-copy") || !cell.textContent.trim() || cell.closest('table[role="presentation"], .nv-base')) continue;
     cell.classList.add("nv-cell");
     cell.appendChild(copyButton(t("Copy cell"), () => cell.textContent.trim(), announce));
   }
@@ -2525,7 +2766,7 @@ class NotesVaultNote extends HTMLElement {
     const clamped = !anchor && path.some((el) => el.classList?.contains("clamped"));
     if (clamped) {
       // Not on a checkbox or button, nor at the end of dragging a selection.
-      const interactive = path.some((el) => ["INPUT", "BUTTON", "HA-BUTTON", "SUMMARY"].includes(el.tagName));
+      const interactive = path.some((el) => ["INPUT", "SELECT", "BUTTON", "HA-BUTTON", "SUMMARY"].includes(el.tagName));
       const dragged = this._press && Math.hypot(ev.clientX - this._press[0], ev.clientY - this._press[1]) > 5;
       const selection = this.shadowRoot.getSelection?.() ?? window.getSelection?.();
       if (!interactive && !dragged && (!selection || selection.isCollapsed)) this._showAll();
@@ -2859,7 +3100,7 @@ class NotesVaultNote extends HTMLElement {
     const missing = new Set();
     const pictures = new Set();
     const content = () =>
-      markBlocks(renderWikilinks(source(), past?.links ?? s.links, { inPanel, canBrowse: s.canEdit, notePaths: s.canEdit ? this._notePaths : null, missing, pictures }));
+      markBlocks(renderWikilinks(past ? source() : expandEmbeds(source(), s.embeds), past?.links ?? s.links, { drawBases: true, inPanel, canBrowse: s.canEdit, notePaths: s.canEdit ? this._notePaths : null, missing, pictures }));
     md.content = content();
     if (pictures.size) {
       Promise.allSettled([...pictures].map((name) => pictureUrl(this.hass, name))).then(() => {
@@ -2880,6 +3121,7 @@ class NotesVaultNote extends HTMLElement {
       hass: this.hass,
       // The note as it is now: ticking changes it without redrawing.
       source: () => past?.note ?? s.note,
+      path: s.path,
       missing,
       onTick: !past && s.canEdit && s.exists && s.note ? (index, checked) => this._tick(index, checked) : null,
       announce: (message) => {

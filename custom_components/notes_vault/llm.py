@@ -27,6 +27,7 @@ from homeassistant.util.json import JsonObjectType
 
 from .const import CONF_START_NOTE, DOMAIN
 from .edits import OPERATIONS
+from .expressions import ExpressionError
 from .insights import (
     async_base,
     async_context,
@@ -48,6 +49,7 @@ from .services import (
     only_section,
     with_suffix,
 )
+from .tags import TagError
 from .vault import (
     MARKDOWN_SUFFIX,
     ConflictError,
@@ -140,6 +142,8 @@ class VaultTool(Tool):
             return _failed(
                 f"{err} holds generated notes and can't be moved or deleted."
             )
+        except (ExpressionError, TagError) as err:
+            return _failed(str(err))
         except NotFoundError as err:
             return _failed(f"{err} doesn't exist in the vault.")
         except ConflictError as err:

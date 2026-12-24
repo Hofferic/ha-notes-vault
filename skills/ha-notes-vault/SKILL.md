@@ -9,7 +9,7 @@ Notes Vault keeps a Markdown note on every entity, device and area in Home Assis
 
 There are two ways to reach it, and they do the same things:
 
-- **Tools called `notes_vault__…`**, from Home Assistant's own MCP server (they may have a prefix of that server's). Use these if you have them: `search`, `read`, `read_folder`, `edit`, `write`, `list`, `move`, `delete`, `history`, `restore`, `recent`, `review`.
+- **Tools called `notes_vault__…`**, from Home Assistant's own MCP server (they may have a prefix of that server's). Use these if you have them: `search`, `read`, `read_folder`, `edit`, `write`, `list`, `move`, `delete`, `history`, `restore`, `recent`, `review`, `query`, `tags`, `rename_tag`.
 - **Home Assistant actions** (services) in the `notes_vault` domain, through any tool that can call actions. Every read returns response data, so call them with response data enabled.
 
 Below, actions are named. The tools match: `read` is `get_note` and `read_file`, `edit` is `edit_note`, `write` is `set_note` with the text of the whole note, by target or by `path`. Unlike `write_file`, it keeps the frontmatter; pass `properties` to change that.
@@ -19,6 +19,9 @@ Only the tools can do these, so prefer them when you have them:
 - `read` with `context: true` also returns the notes on the device, area, integration and entities around the one you ask for. Use it when you start working on something; leave it out to read just the one note.
 - `read_folder` returns every note in a folder, for example the user's rules for assistants.
 - `history` and `restore` for past versions, `recent` for what changed lately and what changed it.
+- `query` finds notes by their properties, tags, folder or links, with expressions of Obsidian Bases: `where: 'ha_type == "device" && has_battery == true'`, `show: ["name", "area"]`. Use it for questions about many notes, and `search` for words. It can also run a view of a `.base` file: `base: "Home Assistant/Bases/Devices.base"`, `view: "By room"`.
+- `write` with a path ending in `.base` makes such a view, in YAML. One that can't work is refused with the reason. Show it in a note with `![[Name.base]]` on a line of its own.
+- `tags` lists the tags in use: look there before adding a new one. `rename_tag` renames or merges one everywhere; without `apply` it only says what would change, which the user should see first.
 - `review` lists what needs care: old "as of" dates, broken links, notes on removed things, devices and areas without a note. Report it, or work through it when asked. Don't fix it unasked.
 
 If a tool's description names a note to read first, read that before anything else.
@@ -138,6 +141,8 @@ Link with wikilinks, the way the user does. Bare names resolve: `[[light.kitchen
 
 `![[boiler-manual-1a2b3c4d5e6f7a8b.pdf|Boiler manual.pdf]]` is a file the user attached, for downloading in Home Assistant. Keep it too, for the same reason. You can't read it with these actions: ask the user for what's in it.
 
+`![[Network#VLANs]]` on a line of its own shows that section of another note, `![[Network]]` all of it. Reading a note returns what it shows this way under `embeds`. Prefer it to copying a fact that's kept somewhere else, and change the fact where it's written.
+
 Two blocks beyond plain Markdown are drawn in Home Assistant and Obsidian alike. A callout, `> [!warning] Title` with the text on the `> ` lines below, suits what mustn't be missed (kinds: note, info, tip, success, question, warning, danger, failure, bug, todo, example, abstract, quote). A ```` ```mermaid ```` code block draws a diagram, for wiring, a network or how automations depend on each other. Use them sparingly, and quote any label with brackets in it: `A["Relay (GPIO 4)"]`.
 
 **To look at a picture,** call `get_image` with its name. The answer has a `url` that needs no login and works for 5 minutes; download it to a file and open that with your image viewing tool. If the `url` can't be reached from where you are, or is empty, put `path` after the address you use for Home Assistant. If you can't open addresses at all, say you can't see the picture instead of guessing what it shows. Don't write the address in a note: it stops working.
@@ -157,7 +162,7 @@ Never add a picture that shows a password, code, key or QR code for one.
 Home Assistant/            generated, one note per object
   Areas/  Devices/  Entities/  Integrations/  Automations/  Scripts/  Scenes/
   Templates/               the note templates, editable Markdown
-  Bases/                   Obsidian views; Bases/Rooms/ holds a generated page per room
+  Bases/                   views over the notes; Bases/Rooms/ holds a generated page per room
   Rooms.md, Devices.md, …  notes that embed the views
   Index.md                 every note with something written in it
 anything else              the user's own notes (Maintenance/, Projects/, ...)
@@ -166,7 +171,7 @@ anything else              the user's own notes (Maintenance/, Projects/, ...)
 The folder name `Home Assistant` is the default and can be changed in the integration's options; take real paths from `get_note`, `search` and `list_files` rather than assuming it.
 
 - **`Index.md`** is the quickest way to see what's actually been written. It's regenerated; never edit it.
-- **`Bases/` and the notes that embed its views are for Obsidian**, not for writing in. The room pages under `Bases/Rooms/` are regenerated; never edit them. Write about a room in its area note.
+- **`Bases/` and the notes that embed its views** are for looking things up, not for writing in. The room pages under `Bases/Rooms/` are regenerated; never edit them. Write about a room in its area note.
 - **Deletes and replacements go to `.trash/`** for 30 days, so a mistake can be undone: `list_files` with `folder: .trash`, then `read_file` and write it back. It's still no excuse to replace a note you haven't read first.
 - **Generated notes can't be deleted for good.** They come back, with their template, at the next sync. The generated folder itself can't be deleted at all.
 - A note with `ha_removed: true` in its frontmatter is about something that no longer exists in Home Assistant. Its content was kept on purpose. Leave it unless the user asks.

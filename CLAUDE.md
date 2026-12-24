@@ -26,6 +26,8 @@ Other skills: `integration-tests`, `readme-style`, `brand-assets`, `cut-release`
 - **`api.py` (or whatever the protocol layer is called) imports nothing from Home
   Assistant.** That is what keeps it testable without Home Assistant and liftable into
   its own package.
+- **Nothing a note says is run.** `expressions.py` parses and works out Bases itself.
+  No `eval`, and nothing in it hands out attributes of Python objects.
 - **Nothing replaces text without a hash.** Every way for an assistant to change a note
   goes through `NotesVault._changed_text` or `_write_file`, which refuse an outdated or
   missing `expected_hash`. `vault.known()` is for reading only: it's shared.

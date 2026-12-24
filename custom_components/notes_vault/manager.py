@@ -101,6 +101,7 @@ from .edits import (
     outline,
 )
 from .embeds import read_embeds, texts_with
+from .expressions import ExpressionError
 from .guard import check_secrets
 from .history import GitMissingError, History, HistoryError
 from .merge import merge_texts
@@ -2022,7 +2023,10 @@ class NotesVault:
                 raise HashRequiredError(path)
 
         if path.endswith(BASE_SUFFIX):
-            load_base(text)
+            try:
+                load_base(text)
+            except ExpressionError as err:
+                raise EditError(str(err)) from err
         if change.guard and self.options[CONF_BLOCK_SECRETS]:
             check_secrets(
                 f"{note.frontmatter}\n{note.body}", f"{dict(change.properties)}\n{text}"

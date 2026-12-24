@@ -29,7 +29,7 @@ Every home has facts that live nowhere: which breaker the boiler is on, when the
 
 Notes Vault gives Home Assistant a notes vault, with a generated note for every entity, device, area and integration. You write in it from the Home Assistant UI, your assistant reads and writes it through Home Assistant actions, and because it's a plain Obsidian-format folder you can open it in Obsidian too.
 
-> **This is a fork** of [FezVrasta/ha-notes-vault](https://github.com/FezVrasta/ha-notes-vault), which hasn't changed since November 2026. It builds on [Cyborgy321's fork](https://github.com/Cyborgy321/ha-notes-vault) (reading view, tables, pictures, files, diagrams, history), with fixes from [jrigling](https://github.com/jrigling/ha-notes-vault), [davbebawy](https://github.com/davbebawy/ha-notes-vault) and [thoppa](https://github.com/thoppa/ha-notes-vault). New here: [tools for Home Assistant's own MCP server](#tools-over-mcp), [edits to part of a note, and hashes that stop outdated ones](#changing-notes-safely), a panel that stays fast with thousands of notes, [edits that are combined](#when-two-change-the-same-note) instead of refused, a logbook button, views of what changed and what needs care, a German UI, and photos stored without the place they were taken.
+> **This is a fork** of [FezVrasta/ha-notes-vault](https://github.com/FezVrasta/ha-notes-vault), which hasn't changed since November 2026. It builds on [Cyborgy321's fork](https://github.com/Cyborgy321/ha-notes-vault) (reading view, tables, pictures, files, diagrams, history), with fixes from [jrigling](https://github.com/jrigling/ha-notes-vault), [davbebawy](https://github.com/davbebawy/ha-notes-vault) and [thoppa](https://github.com/thoppa/ha-notes-vault). New here: [tools for Home Assistant's own MCP server](#tools-over-mcp), [edits to part of a note, and hashes that stop outdated ones](#changing-notes-safely), a panel that stays fast with thousands of notes, [edits that are combined](#when-two-change-the-same-note) instead of refused, a logbook button, views of what changed and what needs care, [Obsidian's views and embedded notes](#obsidian-views-and-embedded-notes) in the panel, a German UI, and photos stored without the place they were taken.
 >
 > It has the same domain and the same vault, so it installs over any of them. Back up first.
 
@@ -117,6 +117,16 @@ Two buttons at the top of the panel list what's in the vault another way:
 
 The UI is in English and German, after the language in your profile.
 
+### Obsidian views and embedded notes
+
+A [Base](https://obsidian.md/help/bases) embedded in a note, `![[Devices.base]]` or `![[Devices.base#By room]]`, is drawn in Home Assistant too: as a table, cards or a list, with its filters, formulas, sorting, groups, limits and summaries. You can switch between its views and filter the rows. So the notes that come with the vault, such as **Rooms** and **Devices**, work without Obsidian. For administrators only, as a view can show any note.
+
+- Views are for reading here. Create and change them in Obsidian, or have an assistant do it.
+- Other layouts, such as maps, are shown as a table, and boards as cards by group. Icons and HTML from formulas aren't shown.
+- `file.ctime` is the best the disk knows, since every save writes a new file.
+
+`![[Note]]` on a line of its own shows that note inside yours, `![[Note#Section]]` a section of it, and `![[Note#^id]]` the paragraph or list item marked with `^id`. Write a fact once, and show it wherever it's needed. The formatted editor shows the link.
+
 ### When two change the same note
 
 If a note changes elsewhere while you're editing it, both changes are kept as long as they aren't in the same place, and the panel says so. If they are, it shows both versions of each such place, and you pick yours, the other, or both. Nothing is written until you do.
@@ -159,6 +169,9 @@ Home Assistant's own [MCP server](https://www.home-assistant.io/integrations/mcp
 | `notes_vault__history` | List the past versions of a note, or read one |
 | `notes_vault__restore` | Bring a past version back |
 | `notes_vault__recent` | What changed lately, and what changed it |
+| `notes_vault__query` | Find notes by properties, tags, folders or links, in the language of Bases, or run a view of a `.base` file |
+| `notes_vault__tags` | The tags in use, and how often |
+| `notes_vault__rename_tag` | Rename or merge a tag everywhere. Says what would change until told to apply it |
 | `notes_vault__review` | What needs care: old "as of" dates, broken links, removed things, devices and areas without a note |
 
 If you keep rules for assistants in the vault, name that note or folder under **Read first** in the [options](#options). The tools then tell every assistant to read it before anything else, with or without the skill.
@@ -315,11 +328,11 @@ Notes Vault adds a set of [Bases](https://obsidian.md/help/bases), Obsidian's da
 | Devices | Every device by room, by integration, or all together |
 | Automations | Every automation and script, the ones with no description, and the most connected |
 | Integrations | Every entity grouped by its integration, and integrations by size |
-| Batteries | Every battery sensor, by room |
+| Batteries | Every device that runs on a battery, by room |
 | Recently changed | What changed lately, yours or generated |
 | Cleanup | Notes about removed things, devices with no room, and helpers to check |
 
-They're written once and then yours: change a view, delete one, and an update won't bring it back. Delete the `Bases` folder to get every default back. The room pages are the exception: Notes Vault keeps one per area and rewrites them, so write about a room in its own note. Views only show in Obsidian; the Notes panel in Home Assistant says so where one is embedded.
+They're written once and then yours: change a view, delete one, and an update won't bring it back. Delete the `Bases` folder to get every default back. The room pages are the exception: Notes Vault keeps one per area and rewrites them, so write about a room in its own note. Notes Vault doesn't change views it wrote before, so improvements to them only reach a vault once you delete the `Bases` folder.
 
 [Obsidian tips](docs/obsidian.md) covers showing names instead of entity IDs, a cleaner graph, Dataview queries and Obsidian-side MCP servers.
 

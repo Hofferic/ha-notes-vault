@@ -217,12 +217,13 @@ async def test_query_tool(hass: HomeAssistant, home: dict, manager, tool) -> Non
     found = await tool("query", where='ha_type == "area"', show=["name"])
     assert [n["name"] for n in found["notes"]] == ["Kitchen"]
     bad = await tool("query", where="nope(", fails=True)
-    assert "In: nope(" in bad["error"]
+    assert bad["error"].endswith("In: nope(")
     await tool("query", base="Rooms", where="x", fails=True)
 
     base = "views: [{type: table, name: Lamps, order: [file.name, area]}]"
     await tool("write", path="Mine.base", content=base)
-    await tool("write", path="Bad.base", content="views: 1", fails=True)
+    bad = await tool("write", path="Bad.base", content="views: 1", fails=True)
+    assert "has to be a list of views" in bad["error"]
     rows = await tool("query", base="Mine.base", view="Lamps", limit=1)
     assert rows["shown"] == 1
     read = await tool("read", path="Mine.base")
