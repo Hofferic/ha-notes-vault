@@ -147,10 +147,40 @@ const pictureUrl = (hass, name) => {
   return entry.promise;
 };
 
+/** What a camera makes. These say where they were taken: at home, to the metre. */
+const PHOTO = /^image\/(?:jpeg|hei[cf])$/;
+const MAX_PHOTO_SIDE = 2560;
+
+/**
+ * Redraw a photo, which leaves only the picture: no position, camera or time. It also
+ * makes a few hundred KB of several MB, and a JPEG of an iPhone's HEIC where the browser
+ * can read that. A screenshot stays as it is.
+ */
+const cleanPhoto = async (file) => {
+  if (!PHOTO.test(file.type)) return file;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch (err) {
+    throw new Error("This browser can't read that photo.");
+  }
+  const scale = Math.min(1, MAX_PHOTO_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The photo could not be read."))), "image/jpeg", 0.88),
+  );
+};
+
 const uploadPicture = async (hass, file, { signal } = {}) => {
+  const photo = await cleanPhoto(file);
+  signal?.throwIfAborted();
   const response = await hass.fetchWithAuth(`${IMAGE_URL}?name=${encodeURIComponent(file.name || "")}`, {
     method: "POST",
-    body: file,
+    body: photo,
     signal,
   });
   const result = await response.json().catch(() => ({}));
@@ -1179,8 +1209,9 @@ const STYLE = `
   }
   .row:hover, .row:focus-visible { background: var(--secondary-background-color); outline: none; }
   .row.active { background: rgba(var(--rgb-primary-color), 0.12); color: var(--primary-color); }
-  .row ha-icon { flex: none; color: var(--secondary-text-color); }
-  .row.active ha-icon { color: var(--primary-color); }
+  .row ha-icon, .row .icon { flex: none; color: var(--secondary-text-color); }
+  .row .icon { width: 24px; height: 24px; fill: currentColor; }
+  .row.active ha-icon, .row.active .icon { color: var(--primary-color); }
   .row .text { display: flex; flex-direction: column; min-width: 0; }
   .row .text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .sub { color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); }
@@ -1190,10 +1221,20 @@ const STYLE = `
  * One clickable list row. Built from plain elements: Home Assistant's own list items
  * are internal and 2026.11 stopped registering `ha-list-item`.
  */
+/** Drawn as they are: an open folder can have a thousand rows, and an element each to look
+ * the icon up is most of the time it takes to show them. */
+const ROW_ICONS = {
+  "mdi:file-document-outline": "M6,2A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2H6M6,4H13V9H18V20H6V4M8,12V14H16V12H8M8,16V18H13V16H8Z",
+  "mdi:folder-open-outline": "M6.1,10L4,18V8H21A2,2 0 0,0 19,6H12L10,4H4A2,2 0 0,0 2,6V18A2,2 0 0,0 4,20H19C19.9,20 20.7,19.4 20.9,18.5L23.2,10H6.1M19,18H6L7.6,12H20.6L19,18Z",
+  "mdi:folder-outline": "M20,18H4V8H20M20,6H12L10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6Z",
+};
+const rowIcon = (icon) =>
+  ROW_ICONS[icon] ? `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ROW_ICONS[icon]}"/></svg>` : `<ha-icon icon="${icon}"></ha-icon>`;
+
 /** `drag` makes it a div: Firefox drags no buttons. The panel gives it a button's keys. */
 const row = ({ attrs, icon, label, sub, active, indent = 0, drag = false }) => `
   <${drag ? `div role="button" tabindex="0" draggable="true"` : `button type="button"`} class="row${active ? " active" : ""}" ${attrs}${indent ? ` style="padding-left: min(${16 + indent * 20}px, 40%)"` : ""}>
-    ${icon ? `<ha-icon icon="${icon}"></ha-icon>` : ""}
+    ${icon ? rowIcon(icon) : ""}
     <span class="text"><span>${label}</span>${sub != null ? `<span class="sub">${sub}</span>` : ""}</span>
   </${drag ? "div" : "button"}>`;
 
@@ -2534,8 +2575,9 @@ const PANEL_STYLE = `
   }
   .row:hover, .row:focus-visible { background: var(--secondary-background-color); outline: none; }
   .row.active { background: rgba(var(--rgb-primary-color), 0.12); color: var(--primary-color); }
-  .row ha-icon { flex: none; color: var(--secondary-text-color); }
-  .row.active ha-icon { color: var(--primary-color); }
+  .row ha-icon, .row .icon { flex: none; color: var(--secondary-text-color); }
+  .row .icon { width: 24px; height: 24px; fill: currentColor; }
+  .row.active ha-icon, .row.active .icon { color: var(--primary-color); }
   .row .text { display: flex; flex-direction: column; min-width: 0; }
   .row .text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .sub { color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); }
@@ -2715,7 +2757,9 @@ class NotesVaultPanel extends HTMLElement {
     const parts = target ? target.split("/") : [];
     parts.forEach((_p, i) => this._expanded.add(parts.slice(0, i + 1).join("/")));
     this._renderMain();
-    this._renderList();
+    // Picking a note in a folder that's open moves the mark, nothing else.
+    if (this._drawnOpen === this._openFolders()) this._markSelected();
+    else this._renderList();
     this._renderNav();
   }
 
@@ -2742,27 +2786,52 @@ class NotesVaultPanel extends HTMLElement {
   async _loadTree() {
     try {
       const result = await this._hass.callWS({ type: "notes_vault/tree" });
+      // Every save asks for the list again, and hardly any changes it.
+      const seen = JSON.stringify(result);
+      if (seen === this._treeSeen && !this._treeError) return;
+      this._treeSeen = seen;
       this._notes = result.notes;
       this._folders = result.folders;
       this._locked = new Set(result.locked);
       this._treeError = null;
     } catch (err) {
       this._notes = [];
+      this._treeSeen = null;
       this._treeError = err.message || String(err);
     }
+    this._indexTree();
     this._renderList();
     if (this._folder && !this._form) this._renderMain();
     // What was found may have gone or moved.
     if (this._query.trim()) this._onSearch(this._query);
   }
 
-  _allFolders() {
+  /** Sort everything into its folder once, rather than for each folder drawn. */
+  _indexTree() {
+    const { compare } = new Intl.Collator();
     const folders = new Set(this._folders);
-    for (const n of this._notes) {
-      const parts = n.path.split("/").slice(0, -1);
-      parts.forEach((_p, i) => folders.add(parts.slice(0, i + 1).join("/")));
+    this._names = new Map();
+    this._files = new Map();
+    for (const note of this._notes) {
+      const parent = parentOf(note.path);
+      if (note.name) this._names.set(note.path, note.name);
+      if (!this._files.has(parent)) this._files.set(parent, []);
+      this._files.get(parent).push(note);
+      for (let f = parent; f && !folders.has(f); f = parentOf(f)) folders.add(f);
     }
-    return [...folders].sort((a, b) => a.localeCompare(b));
+    const label = (n) => n.name || fileName(n.path);
+    for (const files of this._files.values()) files.sort((a, b) => compare(label(a), label(b)));
+    this._sortedFolders = [...folders].sort(compare);
+    this._subfolders = new Map();
+    for (const folder of this._sortedFolders) {
+      const parent = parentOf(folder);
+      if (!this._subfolders.has(parent)) this._subfolders.set(parent, []);
+      this._subfolders.get(parent).push(folder);
+    }
+  }
+
+  _allFolders() {
+    return this._sortedFolders || [];
   }
 
   _isLocked(folder) {
@@ -3139,6 +3208,7 @@ class NotesVaultPanel extends HTMLElement {
     const list = this.shadowRoot.querySelector(".list");
     // Not under a drag, which ends without a word if its row goes. Drawn after it.
     if (!list || this._drag) return;
+    this._drawnOpen = this._openFolders();
     if (this._treeError) {
       list.innerHTML = `<ha-alert alert-type="error">${escapeHtml(this._treeError)}</ha-alert>`;
       return;
@@ -3162,14 +3232,26 @@ class NotesVaultPanel extends HTMLElement {
     list.innerHTML = `<div class="rows">${this._treeRows("", 0).join("")}</div>`;
   }
 
+  _openFolders() {
+    return [...this._expanded].sort().join("\n");
+  }
+
+  /** Show which row is the one that's open. */
+  _markSelected() {
+    for (const el of this.shadowRoot.querySelectorAll(".list .row")) {
+      const { file, folder } = el.dataset;
+      el.classList.toggle("active", file !== undefined ? file === this._path : folder === this._folder);
+    }
+  }
+
   _displayName(path) {
-    return this._notes.find((n) => n.path === path)?.name || fileName(path);
+    return this._names?.get(path) || fileName(path);
   }
 
   /** Rows for one folder level: subfolders first, then notes, sorted by name. */
   _treeRows(folder, depth) {
-    const folders = this._allFolders().filter((f) => parentOf(f) === folder);
-    const files = this._notes.filter((n) => parentOf(n.path) === folder);
+    const folders = this._subfolders?.get(folder) || [];
+    const files = this._files?.get(folder) || [];
     const rows = [];
     // By mouse only: on a touch screen a long press would start a drag.
     const mouse = window.matchMedia("(pointer: fine)").matches;
@@ -3193,7 +3275,7 @@ class NotesVaultPanel extends HTMLElement {
       if (open) rows.push(...this._treeRows(full, depth + 1));
     }
     const label = (n) => n.name || fileName(n.path);
-    for (const note of files.sort((a, b) => label(a).localeCompare(label(b)))) {
+    for (const note of files) {
       rows.push(
         row({
           attrs: `data-file="${escapeHtml(note.path)}"`,
