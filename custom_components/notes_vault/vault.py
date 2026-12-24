@@ -709,40 +709,6 @@ class Vault:
             text = self.read_text(path)
         return parse_note(text).frontmatter
 
-    def search(
-        self,
-        query: str,
-        *,
-        limit: int = 20,
-        folder: str = "",
-        skip: frozenset[str] = frozenset(),
-    ) -> list[dict[str, Any]]:
-        """Find notes whose path or content contains every word of the query."""
-        words = [w.lower() for w in query.split() if w]
-        if not words:
-            return []
-        results: list[tuple[int, dict[str, Any]]] = []
-        for entry in self.markdown_files(folder):
-            path = entry.path
-            if path in skip:
-                continue
-            try:
-                text = self.known(entry).text
-            except (OSError, VaultError):
-                continue
-            haystack = f"{path}\n{text}".lower()
-            if not all(w in haystack for w in words):
-                continue
-            path_hits = sum(w in path.lower() for w in words)
-            snippet = ""
-            for line in text.splitlines():
-                if any(w in line.lower() for w in words):
-                    snippet = line.strip()[:200]
-                    break
-            results.append((path_hits, {"path": path, "snippet": snippet}))
-        results.sort(key=lambda r: (-r[0], r[1]["path"]))
-        return [r for _, r in results[:limit]]
-
     # -- Pictures and files --------------------------------------------------------
 
     def add_image(self, data: bytes, name: str = "") -> str | None:

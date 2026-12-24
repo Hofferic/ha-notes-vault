@@ -168,6 +168,11 @@ def _join(before: str, content: str, after: str) -> str:
     return result.rstrip("\r\n") + "\n" if result.strip() else ""
 
 
+def append_to_section(text: str, section: Section, content: str) -> str:
+    """Add to the end of a section's own text, ahead of its subsections."""
+    return _join(text[: section.own_end], content, text[section.own_end :])
+
+
 def _required(edit: Mapping[str, Any], key: str) -> str:
     value = edit.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -229,8 +234,7 @@ def _apply(text: str, edit: Mapping[str, Any], *, known: bool) -> str:
         content = _required(edit, "content")
         return _join(text[: section.end], content, text[section.end :])
     if op == OP_APPEND:
-        content = _required(edit, "content")
-        return _join(text[: section.own_end], content, text[section.own_end :])
+        return append_to_section(text, section, _required(edit, "content"))
     if op == OP_PREPEND:
         content = _required(edit, "content")
         return _join(text[: section.body], content, text[section.body :])

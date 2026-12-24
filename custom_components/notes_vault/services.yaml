@@ -65,6 +65,27 @@ edit_note:
       selector:
         text:
 
+add_log_entry:
+  fields:
+    entity_id:
+      selector:
+        entity:
+    device_id:
+      selector:
+        device:
+    area_id:
+      selector:
+        area:
+    path:
+      example: "Projects/Garden irrigation.md"
+      selector:
+        text:
+    text:
+      required: true
+      example: "Replaced the CR2032"
+      selector:
+        text:
+
 get_template:
   fields:
     entity_id:

@@ -12,7 +12,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 
 from .const import CONF_WEBDAV, DAV_COLLECTION, DAV_URL
+from .insights import async_recent, async_review
 from .manager import Change, DocKey, LockedFolderError, NotesVault, loaded_manager
+from .merge import merge_chunks
+from .services import async_change, log_change
 from .vault import ConflictError, NotFoundError, StaleError, VaultError
 
 _TARGET = {
@@ -98,6 +101,10 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_file,
         ws_history,
         ws_version,
+        ws_merge,
+        ws_log,
+        ws_recent,
+        ws_review,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -146,6 +153,9 @@ async def ws_get(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
         # The hash of its text, which is what counts if it's there: Home Assistant
         # rewriting the properties of a note changes the file, but not the text.
         vol.Optional("hash"): str,
+        # The text the edit started from. If the note changed since, both changes are
+        # kept as long as they aren't in the same place, and the answer has them.
+        vol.Optional("base"): str,
         # Copy what is being replaced to the trash first.
         vol.Optional("keep_version", default=False): bool,
         **_TARGET_OR_PATH,
@@ -159,6 +169,7 @@ async def ws_set(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
     change = Change(
         msg["note"],
         expected_hash=msg.get("hash"),
+        base=msg.get("base"),
         check_mtime="mtime" in msg and "hash" not in msg,
         mtime=msg.get("mtime"),
         keep_previous=msg["keep_version"],
@@ -214,9 +225,7 @@ async def ws_tree(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
 async def ws_search(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
     """Search the vault."""
     results = await hass.async_add_executor_job(
-        lambda: manager.vault.search(
-            msg["query"], limit=msg["limit"], skip=frozenset({manager.index_path})
-        )
+        lambda: manager.find(msg["query"], limit=msg["limit"])
     )
     return {"results": results}
 
@@ -301,3 +310,81 @@ async def ws_version(hass, connection, msg, manager: NotesVault) -> dict[str, An
     if (path := _path(manager, msg)) is None:
         raise NotFoundError("There is no note")
     return await manager.async_version(path, msg["version"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "notes_vault/merge",
+        vol.Required("base"): str,
+        vol.Required("note"): str,
+        **_TARGET_OR_PATH,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_with_manager
+async def ws_merge(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
+    """Compare an edited note with what it is by now. Writes nothing."""
+    if "path" in msg:
+        now = await manager.async_get_file(msg["path"])
+    else:
+        now = await manager.async_get_note(_target(manager, msg))
+    chunks = await hass.async_add_executor_job(
+        merge_chunks,
+        msg["base"].strip("\n"),
+        msg["note"].strip("\n"),
+        now["note"],
+    )
+    return {
+        "chunks": chunks,
+        **{key: now[key] for key in ("note", "hash", "mtime", "exists")},
+    }
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "notes_vault/log",
+        vol.Required("text"): vol.All(str, vol.Length(min=1, max=2000)),
+        **_TARGET_OR_PATH,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_with_manager
+async def ws_log(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
+    """Add a dated line to the logbook of a note."""
+    change = log_change(hass, msg["text"], guard=False)
+    return await async_change(manager, msg, change, source="ui")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "notes_vault/recent",
+        vol.Optional("limit", default=100): vol.All(int, vol.Range(1, 500)),
+        vol.Optional("everything", default=False): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_with_manager
+async def ws_recent(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
+    """List what changed lately, and what changed it."""
+    changes = await async_recent(
+        manager, limit=msg["limit"], everything=msg["everything"]
+    )
+    return {"changes": changes}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "notes_vault/review",
+        vol.Optional("days", default=180): vol.All(int, vol.Range(1, 3650)),
+        vol.Optional("limit", default=200): vol.All(int, vol.Range(1, 2000)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_with_manager
+async def ws_review(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
+    """List what needs looking after."""
+    return await async_review(manager, days=msg["days"], limit=msg["limit"])

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+from custom_components.notes_vault.search import Search
 from custom_components.notes_vault.vault import (
     IMAGE_FOLDER,
     ConflictError,
@@ -96,7 +97,7 @@ def test_search_ranks_path_matches_first(vault: Vault) -> None:
     vault.write_text("Boiler.md", "Serviced in March")
     vault.write_text("Log.md", "The boiler was serviced")
     vault.write_text(".obsidian/boiler.md", "hidden")
-    results = vault.search("boiler serviced")
+    results = Search(vault)("boiler serviced")
     assert [r["path"] for r in results] == ["Boiler.md", "Log.md"]
     assert results[1]["snippet"] == "The boiler was serviced"
 

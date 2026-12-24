@@ -32,6 +32,8 @@ CONF_EXCLUDE_DEVICES: Final = "exclude_devices"
 CONF_WEBDAV: Final = "webdav"
 CONF_HISTORY: Final = "history"
 CONF_REQUIRE_HASH: Final = "require_hash"
+CONF_BLOCK_SECRETS: Final = "block_secrets"
+CONF_START_NOTE: Final = "start_note"
 
 DEFAULT_OPTIONS: Final = {
     CONF_BASE_FOLDER: DEFAULT_BASE_FOLDER,
@@ -55,6 +57,8 @@ DEFAULT_OPTIONS: Final = {
     CONF_WEBDAV: True,
     CONF_HISTORY: True,
     CONF_REQUIRE_HASH: True,
+    CONF_BLOCK_SECRETS: True,
+    CONF_START_NOTE: "",
 }
 
 #: WebDAV endpoint. The vault shows up as a single collection below it, because

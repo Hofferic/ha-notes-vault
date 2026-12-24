@@ -32,6 +32,7 @@ from homeassistant.helpers.selector import (
 
 from .const import (
     CONF_BASE_FOLDER,
+    CONF_BLOCK_SECRETS,
     CONF_EXCLUDE_DEVICES,
     CONF_EXCLUDE_DOMAINS,
     CONF_EXCLUDE_ENTITIES,
@@ -50,6 +51,7 @@ from .const import (
     CONF_INCLUDE_HIDDEN,
     CONF_INCLUDE_SERVICE_DEVICES,
     CONF_REQUIRE_HASH,
+    CONF_START_NOTE,
     CONF_WEBDAV,
     DEFAULT_FOLDER,
     DEFAULT_OPTIONS,
@@ -196,12 +198,22 @@ class NotesVaultOptionsFlow(OptionsFlow):
                 base = Vault.normalize(user_input.get(CONF_BASE_FOLDER, ""))
             except InvalidPathError:
                 errors[CONF_BASE_FOLDER] = "invalid_folder"
+            start = ""
+            try:
+                start = Vault.normalize(user_input.get(CONF_START_NOTE, ""))
+            except InvalidPathError:
+                errors[CONF_START_NOTE] = "invalid_folder"
             if any(part.startswith(".") for part in base.split("/")):
                 # Hidden folders aren't listed, and .trash is emptied.
                 errors[CONF_BASE_FOLDER] = "invalid_folder"
             if not errors:
                 return self.async_create_entry(
-                    data={**DEFAULT_OPTIONS, **user_input, CONF_BASE_FOLDER: base}
+                    data={
+                        **DEFAULT_OPTIONS,
+                        **user_input,
+                        CONF_BASE_FOLDER: base,
+                        CONF_START_NOTE: start,
+                    }
                 )
 
         ent_reg = er.async_get(self.hass)
@@ -248,7 +260,9 @@ class NotesVaultOptionsFlow(OptionsFlow):
                 ),
                 vol.Required(CONF_WEBDAV): BooleanSelector(),
                 vol.Required(CONF_HISTORY): BooleanSelector(),
+                vol.Optional(CONF_START_NOTE): TextSelector(),
                 vol.Required(CONF_REQUIRE_HASH): BooleanSelector(),
+                vol.Required(CONF_BLOCK_SECRETS): BooleanSelector(),
             }
         )
         return self.async_show_form(

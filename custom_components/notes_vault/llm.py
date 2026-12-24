@@ -8,6 +8,7 @@ needs to be: it can hold anything. The one for voice control doesn't get the too
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from copy import copy
 from typing import Any
 
 import voluptuous as vol
@@ -24,8 +25,16 @@ from homeassistant.helpers.llm import (
 )
 from homeassistant.util.json import JsonObjectType
 
-from .const import DOMAIN
+from .const import CONF_START_NOTE, DOMAIN
 from .edits import OPERATIONS
+from .insights import (
+    async_context,
+    async_history,
+    async_read_folder,
+    async_recent,
+    async_review,
+    note_path,
+)
 from .manager import Change, LockedFolderError, NotesVault, loaded_manager
 from .services import (
     async_change,
@@ -70,6 +79,8 @@ _PROPERTIES = vol.Optional(
     "one. Those Home Assistant writes itself can't be changed.",
 )
 _HASH = "expected_hash"
+#: What the log of changes calls an assistant that uses these tools.
+SOURCE = "mcp"
 
 type _Run = Callable[[NotesVault, dict[str, Any]], Awaitable[dict[str, Any]]]
 
@@ -148,11 +159,8 @@ def _one_target(args: dict[str, Any]) -> dict[str, str]:
 
 async def _search(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
     results = await manager.hass.async_add_executor_job(
-        lambda: manager.vault.search(
-            args["query"],
-            limit=args["limit"],
-            folder=args.get("folder", ""),
-            skip=frozenset({manager.index_path}),
+        lambda: manager.find(
+            args["query"], limit=args["limit"], folder=args.get("folder", "")
         )
     )
     return {"results": results}
@@ -176,7 +184,41 @@ async def _read(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
         }
         result.pop("linked_from", None)
         result.pop("frontmatter")
+    if args["context"]:
+        result["context"] = await async_context(manager, found)
     return result
+
+
+async def _read_folder(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
+    return await async_read_folder(manager, args["folder"], recursive=args["recursive"])
+
+
+def _path(manager: NotesVault, args: dict[str, Any]) -> str:
+    target = _one_target(args)
+    if path := target.get("path"):
+        return link_target(path) + MARKDOWN_SUFFIX
+    return note_path(manager, manager.resolve_target(**target))
+
+
+async def _history(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
+    return await async_history(manager, _path(manager, args), args.get("version"))
+
+
+async def _restore(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
+    path = _path(manager, args)
+    version = await manager.async_version(path, args["version"])
+    change = Change(
+        version["note"], expected_hash=args[_HASH], guard=True, keep_previous=True
+    )
+    return await async_change(manager, {"path": path}, change, SOURCE)
+
+
+async def _recent(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
+    return {"changes": await async_recent(manager, limit=args["limit"])}
+
+
+async def _review(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
+    return await async_review(manager, days=args["days"], limit=args["limit"])
 
 
 async def _edit(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
@@ -184,9 +226,10 @@ async def _edit(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
         edits=args.get("edits", []),
         properties=args.get("properties", {}),
         expected_hash=args.get(_HASH),
+        guard=True,
         keep_previous=True,
     )
-    return await async_change(manager, _one_target(args), change)
+    return await async_change(manager, _one_target(args), change, SOURCE)
 
 
 async def _write(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
@@ -196,9 +239,10 @@ async def _write(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
         expected_hash=args.get(_HASH),
         # Whatever the option for actions says: this one has no automation to break.
         require_hash=True,
+        guard=True,
         keep_previous=True,
     )
-    return await async_change(manager, _one_target(args), change)
+    return await async_change(manager, _one_target(args), change, SOURCE)
 
 
 async def _list(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
@@ -231,14 +275,14 @@ async def _move(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
     path, to = args["path"], args["to"]
     if path.endswith(MARKDOWN_SUFFIX):
         to = link_target(to) + MARKDOWN_SUFFIX
-    return {"path": await manager.async_move(path, to)}
+    return {"path": await manager.async_move(path, to, source=SOURCE)}
 
 
 async def _delete(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
     path = args["path"]
     if not path.endswith(MARKDOWN_SUFFIX):
         raise vol.Invalid("only notes can be deleted, by their path ending in .md")
-    await manager.async_delete(path, args[_HASH])
+    await manager.async_delete(path, args[_HASH], source=SOURCE)
     return {"deleted": path}
 
 
@@ -296,8 +340,27 @@ TOOLS: tuple[VaultTool, ...] = (
                 description="Read only this section of a long note: its heading, or "
                 "the path of headings to it, 'Heating > Settings'.",
             ): str,
+            vol.Optional(
+                "context",
+                default=False,
+                description="Add the notes on what this one is about: its device, "
+                "area, integration, and what it uses. Worth it before working on "
+                "something.",
+            ): bool,
         },
         _read,
+        _READS,
+    ),
+    VaultTool(
+        "read_folder",
+        "Read a folder of notes",
+        "Read every note in a folder at once, with its hash and sections. Notes that "
+        "don't fit are named under too_long, to be read on their own.",
+        {
+            vol.Required("folder", description="Relative to the vault."): str,
+            vol.Optional("recursive", default=True): bool,
+        },
+        _read_folder,
         _READS,
     ),
     VaultTool(
@@ -376,7 +439,78 @@ TOOLS: tuple[VaultTool, ...] = (
         _delete,
         _CHANGES,
     ),
+    VaultTool(
+        "history",
+        "See past versions of a note",
+        "List the versions a note has had, when and by what each was written (ui, "
+        "mcp, service, webdav; home_assistant is Home Assistant itself), or read one "
+        "of them by its id.",
+        {
+            **_TARGET,
+            vol.Optional("version", description="The id of the one to read."): str,
+        },
+        _history,
+        _READS,
+    ),
+    VaultTool(
+        "restore",
+        "Restore a version of a note",
+        "Bring back the text of a past version, from history. The text it replaces "
+        "stays in the log and in the trash.",
+        {
+            **_TARGET,
+            vol.Required("version", description="The id from history."): str,
+            vol.Required(
+                _HASH, description="The hash of the note as it is now, from read."
+            ): str,
+        },
+        _restore,
+        _CHANGES,
+    ),
+    VaultTool(
+        "recent",
+        "See what changed lately",
+        "List the notes changed last, the newest first, with when and by what. "
+        "Changes Home Assistant makes by itself are left out.",
+        {vol.Optional("limit", default=30): vol.All(int, vol.Range(1, 200))},
+        _recent,
+        _READS,
+    ),
+    VaultTool(
+        "review",
+        "Find notes that need care",
+        "List what needs looking after: notes whose latest 'as of' date ('Stand "
+        "2026-01-10') is old, links to notes that don't exist, notes on things "
+        "removed from Home Assistant, and devices and areas nobody wrote about. Each "
+        "kind has a count and the first of them. Don't fix them unasked.",
+        {
+            vol.Optional(
+                "days", default=180, description="How old an 'as of' date may be."
+            ): vol.All(int, vol.Range(1, 3650)),
+            vol.Optional("limit", default=25): vol.All(int, vol.Range(1, 500)),
+        },
+        _review,
+        _READS,
+    ),
 )
+
+#: The tools an assistant is likely to start with, which name the note to read first.
+_FIRST = ("search", "read", "read_folder")
+
+
+def _tools(start: str) -> list[Tool]:
+    """Return the tools, pointing to the note the user wants read first."""
+    if not start:
+        return list(TOOLS)
+    what = "note" if start.endswith(MARKDOWN_SUFFIX) else "folder"
+    hint = f" Before anything else, read the {what} '{start}': the user's rules."
+    tools: list[Tool] = []
+    for tool in TOOLS:
+        if tool.name.removeprefix(f"{DOMAIN}__") in _FIRST:
+            tool = copy(tool)
+            tool.description = f"{tool.description}{hint}"
+        tools.append(tool)
+    return tools
 
 
 @callback
@@ -384,6 +518,9 @@ def async_get_tools(
     hass: HomeAssistant, llm_context: LLMContext, api_id: str
 ) -> llm.LLMTools | None:
     """Return the tools for the API that manages Home Assistant."""
-    if api_id != LLM_API_HOME_ASSISTANT or loaded_manager(hass) is None:
+    manager = loaded_manager(hass)
+    if api_id != LLM_API_HOME_ASSISTANT or manager is None:
         return None
-    return llm.LLMTools(tools=list(TOOLS), prompt=PROMPT)
+    start = manager.options[CONF_START_NOTE]
+    prompt = f"{PROMPT} First of all, read '{start}'." if start else PROMPT
+    return llm.LLMTools(tools=_tools(start), prompt=prompt)

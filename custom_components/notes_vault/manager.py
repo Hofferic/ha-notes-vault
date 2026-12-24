@@ -57,6 +57,7 @@ from .bases import (
 )
 from .const import (
     CONF_BASE_FOLDER,
+    CONF_BLOCK_SECRETS,
     CONF_EXCLUDE_DEVICES,
     CONF_EXCLUDE_DOMAINS,
     CONF_EXCLUDE_ENTITIES,
@@ -99,7 +100,10 @@ from .edits import (
     content_hash,
     outline,
 )
+from .guard import check_secrets
 from .history import GitMissingError, History, HistoryError
+from .merge import merge_texts
+from .search import Search
 from .templates import (
     DEFAULT_TEMPLATES,
     Template,
@@ -365,18 +369,26 @@ class Change:
     expected_hash: str | None = None
     #: Refuse to replace text without `expected_hash`.
     require_hash: bool = False
+    #: Refuse text that looks like a password or a key. For assistants: people know
+    #: what they type.
+    guard: bool = False
     #: Refuse the change if the file's time isn't `mtime`, None being no file.
     check_mtime: bool = False
     mtime: float | None = None
     #: Copy what is replaced to the trash.
     keep_previous: bool = False
+    #: The text the new one started from. If the note is another version by now, both
+    #: changes are kept, unless they're in the same place.
+    base: str | None = None
+    #: Works the new text out from the one there is, once nothing can change it.
+    transform: Callable[[str], str] | None = None
 
     @property
     def adds_only(self) -> bool:
         """Whether nothing in the note can be lost by it."""
         if self.edits:
             return all(edit.get("op") in ADDING for edit in self.edits)
-        return self.append or self.content is None
+        return self.append or self.content is None or self.transform is not None
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -510,6 +522,9 @@ class NotesVault:
         self._history_lock = asyncio.Lock()
         self._history_timer: Callable[[], None] | None = None
         self._history_failed = False
+        #: What changed which file since the last entry in the log.
+        self._sources: dict[str, set[str]] = {}
+        self.search = Search(vault)
         self.lock = asyncio.Lock()
         self._unsubs: list[Callable[[], None]] = []
         self._debouncer: Debouncer | None = None
@@ -628,9 +643,13 @@ class NotesVault:
         async with self._history_lock:
             if self._history is None:
                 return
+            sources, self._sources = self._sources, {}
             try:
                 await self.hass.async_add_executor_job(
-                    self._history.record, self.vault.root, dt_util.now().isoformat()
+                    self._history.record,
+                    self.vault.root,
+                    dt_util.now().isoformat(),
+                    sources,
                 )
             except GitMissingError:
                 _LOGGER.warning("Changes to notes are not logged: Git isn't installed")
@@ -639,6 +658,8 @@ class NotesVault:
                 # The next time takes in what this one missed.
                 level = logging.DEBUG if self._history_failed else logging.WARNING
                 _LOGGER.log(level, "Could not log the changes to the notes: %s", err)
+                for path, by in sources.items():
+                    self._sources.setdefault(path, set()).update(by)
                 self._history_failed = True
             else:
                 self._history_failed = False
@@ -647,6 +668,23 @@ class NotesVault:
     def has_history(self) -> bool:
         """Return whether changes are logged."""
         return self._history is not None
+
+    @property
+    def history(self) -> History | None:
+        """The log of changes, unless it's turned off."""
+        return self._history
+
+    def _credit(self, path: str, source: str) -> None:
+        """Remember what changed a file, for the log.
+
+        What Home Assistant does to a note afterwards isn't worth a mention.
+        """
+        by = self._sources.setdefault(path, set())
+        if source != "home_assistant":
+            by.discard("home_assistant")
+            by.add(source)
+        elif not by:
+            by.add(source)
 
     async def _async_versions(self, path: str) -> list[dict[str, Any]]:
         """Return the texts a note has had, the newest first."""
@@ -677,6 +715,7 @@ class NotesVault:
                         {
                             "id": version.id,
                             "time": version.time,
+                            "by": version.by,
                             "added": sum(n for line, n in (new - old).items() if line),
                             "removed": sum(
                                 n for line, n in (old - new).items() if line
@@ -1097,7 +1136,7 @@ class NotesVault:
         return docs
 
     @callback
-    def _describe_house(self) -> dict[DocKey, Doc]:
+    def describe_house(self) -> dict[DocKey, Doc]:
         """Return the docs without references, for reading only.
 
         Opening the dialog of an entity without a note asks for these, and working
@@ -1429,9 +1468,7 @@ class NotesVault:
         date = record.get("date") if record else None
         return render(template.body, {**values, "date": date or values.get("date")})
 
-    def _is_untouched(
-        self, key: DocKey, body: str, rendered: str | None = None
-    ) -> bool:
+    def is_untouched(self, key: DocKey, body: str, rendered: str | None = None) -> bool:
         """Return whether a note body is empty or still exactly its template."""
         if not body.strip():
             return True
@@ -1464,7 +1501,7 @@ class NotesVault:
         merged = merge_frontmatter(current_fm, doc, current_fm.get("name"))
         rendered = self._render_plan(key, plan)
         new_body = body
-        if rendered is not None and self._is_untouched(key, body, rendered):
+        if rendered is not None and self.is_untouched(key, body, rendered):
             new_body = rendered
             record = self._prefill.get(_prefill_key(key)) or {}
             self._prefill[_prefill_key(key)] = {
@@ -1476,6 +1513,7 @@ class NotesVault:
             self._written[key] = (mtime, merged, body)
             return "unchanged"
         created = self.vault.write_text(path, render_note(merged, new_body))
+        self._credit(path, "home_assistant")
         self._written[key] = (self.vault.stat(path).mtime, merged, new_body)
         return "created" if created else "updated"
 
@@ -1499,7 +1537,7 @@ class NotesVault:
             if note is None:
                 continue
             if (
-                not self._is_untouched(
+                not self.is_untouched(
                     key, note.body, self._render_plan(key, plans.get(key))
                 )
                 or _has_user_content(note.frontmatter)
@@ -1525,6 +1563,7 @@ class NotesVault:
                     self.vault.resolve(path).parent.mkdir(parents=True, exist_ok=True)
                     self.vault.move(old, path, overwrite=False)
                     renames[link_target(old)] = link_target(path)
+                    self._credit(path, "home_assistant")
                     stats["renamed"] += 1
                 except NotFoundError:
                     pass
@@ -1556,7 +1595,7 @@ class NotesVault:
                 self.index.pop(key)
                 continue
             if (
-                self._is_untouched(key, note.body)
+                self.is_untouched(key, note.body)
                 and not _has_user_content(note.frontmatter)
                 and note.valid
             ):
@@ -1568,10 +1607,12 @@ class NotesVault:
             elif note.valid and not note.frontmatter.get("ha_removed"):
                 note.frontmatter["ha_removed"] = True
                 self.vault.write_text(path, render_note(note.frontmatter, note.body))
+                self._credit(path, "home_assistant")
                 stats["updated"] += 1
 
         if renames:
-            self.vault.rewrite_links(renames)
+            for path in self.vault.rewrite_links(renames):
+                self._credit(path, "home_assistant")
             self._written.clear()
         try:
             self._sync_room_pages(keep, paths)
@@ -1659,7 +1700,7 @@ class NotesVault:
             )
         docs: dict[DocKey, Doc] | None = None
         if note is None:
-            docs = self._describe_house()
+            docs = self.describe_house()
             doc = docs.get(key)
             path = path or (
                 f"{doc.folder}/{doc.stem}{MARKDOWN_SUFFIX}" if doc else None
@@ -1668,11 +1709,7 @@ class NotesVault:
         # and an assistant knows what shape of note is expected. A note still holding
         # exactly the template it was pre-filled with counts as empty.
         template = None
-        if (
-            note is not None
-            and note.body.strip()
-            and self._is_untouched(key, note.body)
-        ):
+        if note is not None and note.body.strip() and self.is_untouched(key, note.body):
             record = self._prefill.get(_prefill_key(key), {})
             template = {"name": record.get("template"), "body": note.body.strip("\n")}
             note = Note(note.frontmatter, "")
@@ -1716,11 +1753,23 @@ class NotesVault:
             return {"type": kind, "id": entry.entity_id if entry else ha_id}
         return {"type": kind, "id": ha_id}
 
-    def _link_names(self, files: list[FileInfo] | None = None) -> dict[str, str]:
+    def link_names_in(self, files: list[FileInfo] | None = None) -> dict[str, str]:
         """Map what a link can say to the note it means. Runs in the executor."""
         if files is None:
             files = self.vault.markdown_files()
         return link_names([link_target(entry.path) for entry in files])
+
+    def find(
+        self, query: str, *, limit: int = 20, folder: str = ""
+    ) -> list[dict[str, Any]]:
+        """Search the notes people and assistants write in. Runs in the executor."""
+        return self.search(
+            query,
+            limit=limit,
+            folder=folder,
+            skip=frozenset({self.index_path}),
+            skip_folders=(*self.generated_views, f"{self.templates_folder}/"),
+        )
 
     async def async_resolve_links(
         self, text: str, names: dict[str, str] | None = None
@@ -1730,7 +1779,7 @@ class NotesVault:
         Targets resolve the way Obsidian resolves them: by full path, or by file name
         alone. Each resolved link has the note's `path`, and for generated notes the
         `type` and `id` of the entity, device or area. Unresolved links are left out.
-        `names` is what `_link_names` returned, if the caller has it already.
+        `names` is what `link_names_in` returned, if the caller has it already.
         """
         # In a table the | after a target is written \\|.
         targets = {
@@ -1739,7 +1788,7 @@ class NotesVault:
         if not targets:
             return {}
         if names is None:
-            names = await self.hass.async_add_executor_job(self._link_names)
+            names = await self.hass.async_add_executor_job(self.link_names_in)
         keys = {path: key for key, path in self.index.items()}
         links: dict[str, dict[str, str]] = {}
         for target in targets:
@@ -1811,7 +1860,7 @@ class NotesVault:
         except VaultError:
             note, mtime = None, None
         files = self.vault.markdown_files()
-        names = self._link_names(files)
+        names = self.link_names_in(files)
         return note, mtime, self._backlinks(path, files, names), names
 
     async def async_get_file(self, path: str) -> dict[str, Any]:
@@ -1823,7 +1872,7 @@ class NotesVault:
         # A generated note still holding its untouched template is an empty note.
         template = None
         key = self.key_for_path(path)
-        if note is not None and key is not None and self._is_untouched(key, note.body):
+        if note is not None and key is not None and self.is_untouched(key, note.body):
             if note.body.strip():
                 record = self._prefill.get(_prefill_key(key), {})
                 template = {
@@ -1833,7 +1882,7 @@ class NotesVault:
                 note = Note(note.frontmatter, "")
             else:
                 template = await self.async_template(key)
-        names = self._display_names()
+        names = self.display_names()
         for backlink in backlinks:
             backlink["name"] = names.get(backlink["path"])
         return {
@@ -1898,7 +1947,7 @@ class NotesVault:
             raise StaleError(path)
         note = note or Note({}, "")
         untouched = not note.body.strip() or bool(
-            key and self._is_untouched(key, note.body)
+            key and self.is_untouched(key, note.body)
         )
         visible = "" if untouched else note.body.strip("\n")
         if change.expected_hash:
@@ -1907,9 +1956,20 @@ class NotesVault:
                 # What read_file returns, frontmatter and all.
                 known.add(content_hash(self.vault.read_text(path)))
             if change.expected_hash not in known:
-                raise StaleError(path)
+                merged = (
+                    merge_texts(
+                        change.base.strip("\n"), change.content.strip("\n"), visible
+                    )
+                    if change.base is not None and change.content is not None
+                    else None
+                )
+                if merged is None:
+                    raise StaleError(path)
+                change = replace(change, content=merged)
 
-        if change.edits:
+        if change.transform:
+            text = change.transform(note.body.strip("\n")).strip("\n")
+        elif change.edits:
             # A template that nobody filled in yet has sections to fill in too.
             text = apply_edits(
                 note.body.strip("\n"), change.edits, known=bool(change.expected_hash)
@@ -1928,6 +1988,10 @@ class NotesVault:
             ):
                 raise HashRequiredError(path)
 
+        if change.guard and self.options[CONF_BLOCK_SECRETS]:
+            check_secrets(
+                f"{note.frontmatter}\n{note.body}", f"{dict(change.properties)}\n{text}"
+            )
         if change.properties:
             note = Note(self._changed_properties(note, key, change), note.body)
         # An empty note or an untouched template isn't worth keeping.
@@ -2025,7 +2089,7 @@ class NotesVault:
         """
         paths = await self.hass.async_add_executor_job(self._markdown_paths)
         folders = await self.hass.async_add_executor_job(self._folders)
-        names = self._display_names()
+        names = self.display_names()
         return {
             "notes": [{"path": p, "name": names.get(p)} for p in paths],
             "folders": folders,
@@ -2071,7 +2135,7 @@ class NotesVault:
         )
         return path
 
-    async def async_move(self, src: str, dst: str) -> str:
+    async def async_move(self, src: str, dst: str, *, source: str = "ui") -> str:
         """Rename or move a note or folder, and point every link at the new place."""
         src = self.vault.normalize(src)
         dst = self.vault.normalize(dst)
@@ -2090,15 +2154,18 @@ class NotesVault:
             for old in moved:
                 new = dst + old[len(src) :] if is_dir else dst
                 renames[link_target(old)] = link_target(new)
-            self.vault.rewrite_links(renames)
+            for path in self.vault.rewrite_links(renames):
+                self._credit(path, "home_assistant")
 
         async with self.lock:
             await self.hass.async_add_executor_job(_move)
             self._written.clear()
-        self.file_moved(src, dst)
+        self.file_moved(src, dst, source)
         return dst
 
-    async def async_delete(self, path: str, expected_hash: str | None = None) -> None:
+    async def async_delete(
+        self, path: str, expected_hash: str | None = None, *, source: str = "ui"
+    ) -> None:
         """Move a note, or a folder with everything in it, to the vault's trash.
 
         With `expected_hash`, only if that is the version of the note there is.
@@ -2116,10 +2183,11 @@ class NotesVault:
 
         async with self.lock:
             await self.hass.async_add_executor_job(_delete)
+        self._credit(path, source)
         self.file_removed(path)
 
     @callback
-    def _display_names(self) -> dict[str, str]:
+    def display_names(self) -> dict[str, str]:
         """Map the path of each generated note to the name of what it is about."""
         if not self._names:
             self._names = {
@@ -2250,7 +2318,7 @@ class NotesVault:
                 note.frontmatter.get("name") or PurePosixPath(link_target(path)).name
             )
             if key := by_path.get(path):
-                if self._is_untouched(key, note.body):
+                if self.is_untouched(key, note.body):
                     continue
                 kind = key[0]
                 if kind == KIND_ENTITY:
@@ -2367,6 +2435,11 @@ class NotesVault:
     def rooms_folder(self) -> str:
         """Folder holding the generated room pages."""
         return f"{self.bases_folder}/Rooms"
+
+    @property
+    def generated_views(self) -> tuple[str, ...]:
+        """Where the notes are that only show others. As prefixes of paths."""
+        return (f"{self.bases_folder}/", *self.view_note_paths)
 
     @property
     def view_note_paths(self) -> set[str]:
@@ -2572,7 +2645,7 @@ class NotesVault:
         """
         templates = await self.hass.async_add_executor_job(self._load_templates)
         if docs is None:
-            docs = self._describe_house()
+            docs = self.describe_house()
         if key not in docs:
             return None
         facts, values = self._template_context(docs, key)
@@ -2604,6 +2677,7 @@ class NotesVault:
             else:
                 data["integration"] = ha_id
         self.hass.bus.async_fire(EVENT_NOTE_UPDATED, data)
+        self._credit(path, source)
         self._schedule_record()
         self._schedule_index()
 
@@ -2632,7 +2706,7 @@ class NotesVault:
         self._schedule_record()
 
     @callback
-    def file_moved(self, src: str, dst: str) -> None:
+    def file_moved(self, src: str, dst: str, source: str = "webdav") -> None:
         """Follow a note (or a folder of notes) moved from outside."""
         prefix = src.rstrip("/") + "/"
         for key, indexed in list(self.index.items()):
@@ -2645,7 +2719,7 @@ class NotesVault:
             if (name := self._names.pop(indexed, None)) is not None:
                 self._names[self.index[key]] = name
             self._written.pop(key, None)
-        self.fire_updated(dst, "webdav")
+        self.fire_updated(dst, source)
 
     def index_file(self, path: str) -> None:
         """Pick up a generated note written from outside. Runs in the executor."""

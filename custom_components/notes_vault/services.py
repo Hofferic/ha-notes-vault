@@ -33,7 +33,7 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.service import async_register_admin_service
 from yarl import URL
 
-from .const import CONF_REQUIRE_HASH, DOMAIN, IMAGE_URL
+from .const import CONF_BLOCK_SECRETS, CONF_REQUIRE_HASH, DOMAIN, IMAGE_URL
 from .edits import (
     OPERATIONS,
     EditError,
@@ -42,7 +42,9 @@ from .edits import (
     outline,
     read_section,
 )
+from .guard import SecretError, check_secrets
 from .images import MAX_IMAGE, async_read_image
+from .insights import add_log_entry
 from .manager import Change, LockedFolderError, NotesVault, loaded_manager
 from .vault import (
     IMAGE_FOLDER,
@@ -123,6 +125,16 @@ EDIT_NOTE_SCHEMA = vol.All(
             ),
             vol.Optional(ATTR_PROPERTIES, default=dict): dict,
             vol.Optional(ATTR_EXPECTED_HASH): cv.string,
+        }
+    ),
+    cv.has_at_least_one_key(ATTR_ENTITY_ID, ATTR_DEVICE_ID, ATTR_AREA_ID, ATTR_PATH),
+)
+LOG_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            **TARGET_SCHEMA,
+            vol.Exclusive(ATTR_PATH, "target"): cv.string,
+            vol.Required("text"): vol.All(cv.string, vol.Length(min=1)),
         }
     ),
     cv.has_at_least_one_key(ATTR_ENTITY_ID, ATTR_DEVICE_ID, ATTR_AREA_ID, ATTR_PATH),
@@ -217,6 +229,12 @@ def change_errors() -> Iterator[None]:
             translation_domain=DOMAIN,
             translation_key="note_changed",
             translation_placeholders={"target": str(err)},
+        ) from err
+    except SecretError as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="looks_secret",
+            translation_placeholders={"kind": str(err)},
         ) from err
     except EditError as err:
         raise ServiceValidationError(
@@ -315,6 +333,8 @@ def _write_file(
     existing = vault.read_text(path) if vault.exists(path) else ""
     if expected_hash and expected_hash != content_hash(existing):
         raise StaleError(path)
+    if manager.options[CONF_BLOCK_SECRETS]:
+        check_secrets(existing, content)
     if append and existing:
         sep = "" if existing.endswith("\n") else "\n"
         return vault.write_text(path, existing + sep + content)
@@ -323,6 +343,14 @@ def _write_file(
             raise HashRequiredError(path)
         vault.keep_version(path)
     return vault.write_text(path, content)
+
+
+def log_change(hass: HomeAssistant, text: str, *, guard: bool = True) -> Change:
+    """Return the change that adds a dated line to the logbook of a note."""
+    heading = "Logbuch" if hass.config.language.startswith("de") else "Log"
+    return Change(
+        transform=lambda body: add_log_entry(body, text, heading), guard=guard
+    )
 
 
 async def async_read_target(
@@ -340,16 +368,24 @@ async def async_read_target(
 
 
 async def async_change(
-    manager: NotesVault, target: Mapping[str, Any], change: Change
+    manager: NotesVault,
+    target: Mapping[str, Any],
+    change: Change,
+    source: str = "service",
 ) -> dict[str, Any]:
     """Change the note of an object or at a path, and return where and its new hash."""
-    if not change.edits and not change.properties and change.content is None:
+    if not (
+        change.edits
+        or change.properties
+        or change.transform
+        or change.content is not None
+    ):
         raise EditError("Pass 'edits', 'properties' or both.")
     if path := target.get(ATTR_PATH):
-        path = await manager.async_change_file(path, change, source="service")
+        path = await manager.async_change_file(path, change, source=source)
     else:
         path = await manager.async_change_note(
-            _target(manager, target), change, source="service"
+            _target(manager, target), change, source=source
         )
     note = await manager.hass.async_add_executor_job(manager.vault.read_note, path)
     return {"path": path, "hash": content_hash(note.body)}
@@ -373,6 +409,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             append=call.data[ATTR_APPEND],
             expected_hash=call.data.get(ATTR_EXPECTED_HASH),
             require_hash=manager.options[CONF_REQUIRE_HASH],
+            guard=True,
             # An assistant replacing a note can't take back what it overwrote, so
             # the previous version goes to the trash.
             keep_previous=True,
@@ -439,7 +476,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
             # The same path as the panel's delete, so the generated folders stay
             # protected from an assistant too.
             with change_errors():
-                await manager.async_delete(path, call.data.get(ATTR_EXPECTED_HASH))
+                await manager.async_delete(
+                    path, call.data.get(ATTR_EXPECTED_HASH), source="service"
+                )
         except LockedFolderError as err:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
@@ -508,11 +547,10 @@ def _async_setup_find_services(hass: HomeAssistant) -> None:
         manager = _manager(hass)
         try:
             results = await hass.async_add_executor_job(
-                lambda: manager.vault.search(
+                lambda: manager.find(
                     call.data[ATTR_QUERY],
                     limit=call.data[ATTR_LIMIT],
                     folder=call.data[ATTR_FOLDER],
-                    skip=frozenset({manager.index_path}),
                 )
             )
         except InvalidPathError as err:
@@ -542,6 +580,7 @@ def _async_setup_edit_service(hass: HomeAssistant) -> None:
             edits=call.data[ATTR_EDITS],
             properties=call.data[ATTR_PROPERTIES],
             expected_hash=call.data.get(ATTR_EXPECTED_HASH),
+            guard=True,
             keep_previous=True,
         )
         path = call.data.get(ATTR_PATH, "")
@@ -552,14 +591,24 @@ def _async_setup_edit_service(hass: HomeAssistant) -> None:
             raise _bad_path(path) from err
         return result if call.return_response else None
 
-    async_register_admin_service(
-        hass,
-        DOMAIN,
-        "edit_note",
-        edit_note,
-        EDIT_NOTE_SCHEMA,
-        SupportsResponse.OPTIONAL,
-    )
+    async def add_entry(call: ServiceCall) -> ServiceResponse:
+        path = call.data.get(ATTR_PATH, "")
+        try:
+            with change_errors():
+                result = await async_change(
+                    _manager(hass), call.data, log_change(hass, call.data["text"])
+                )
+        except VaultError as err:
+            raise _bad_path(path) from err
+        return result if call.return_response else None
+
+    for name, func, schema in (
+        ("edit_note", edit_note, EDIT_NOTE_SCHEMA),
+        ("add_log_entry", add_entry, LOG_SCHEMA),
+    ):
+        async_register_admin_service(
+            hass, DOMAIN, name, func, schema, SupportsResponse.OPTIONAL
+        )
 
 
 @callback

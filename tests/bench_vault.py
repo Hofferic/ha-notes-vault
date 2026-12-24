@@ -103,5 +103,5 @@ async def test_bench(
     await _time("rescan", manager.async_rescan, 3)
     await _time(
         "search",
-        lambda: hass.async_add_executor_job(manager.vault.search, "service signify"),
+        lambda: hass.async_add_executor_job(manager.find, "service signify"),
     )
