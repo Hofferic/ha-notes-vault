@@ -1,14 +1,40 @@
-# Home Assistant's own test fixtures, packaged for custom components. This pins the
-# Home Assistant version the suite runs against — and, indirectly, the Python version:
-# 0.13.357 is Home Assistant 2026.8, which needs Python 3.14.2 or newer.
+# What the suite runs on, apart from Home Assistant's own test fixtures. scripts/setup
+# installs those: `pytest-homeassistant-custom-component` pins the Home Assistant it was
+# taken from, and its last release (0.13.375) is from 2026.10, before Home Assistant had
+# the API that llm.py adds its tools to.
 #
-# When you bump this, bump PYTHON_VERSION in .github/workflows/ci.yml and the
-# `homeassistant` floor in hacs.json to match.
-pytest-homeassistant-custom-component==0.13.357
-# Notes Vault depends on `frontend`, whose Python package the fixtures above leave out.
-# Keep it at the version the pinned Home Assistant's frontend manifest asks for.
-home-assistant-frontend==20260729.7
-# The fixtures patch this library but don't pin it, and newer versions dropped what they
-# patch. Keep it at the version the pinned Home Assistant asks for.
-habluetooth==6.26.5
+# When you bump Home Assistant, bump PYTHON_VERSION in .github/workflows/ci.yml and the
+# `homeassistant` floor in hacs.json to match, and take the other versions from the
+# manifests of the integrations named.
+homeassistant==2026.12.3
+# frontend
+home-assistant-frontend==20261125.7
+# conversation
+hassil==3.13.1
+home-assistant-intents==2026.12.1
+gazetteer-matcher==1.1.0
+# mcp_server
+mcp==2.3.0
+aiohttp_sse==2.2.0
+anyio==4.16.0
+# The fixtures patch these.
+habluetooth==7.2.1
+paho-mqtt==2.1.0
+numpy==2.3.2
+
+coverage==7.16.2
+freezegun==1.5.5
+pytest==9.0.3
+pytest-aiohttp==1.1.1
+pytest-asyncio==1.4.0
+pytest-cov==7.1.0
+pytest-freezer==0.4.9
+pytest-github-actions-annotate-failures==0.4.2
+pytest-socket==0.8.1
+pytest-timeout==2.4.0
+pytest-unordered==0.8.0
+pytest-xdist==3.8.0
+requests-mock==1.12.1
+respx==0.23.1
+syrupy==6.1.1
 ruff

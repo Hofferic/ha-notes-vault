@@ -16,4 +16,4 @@ for dir in custom_components/*/; do
 done
 
 echo "== pytest"
-"$PY" -m pytest -q "$@"
+"$PY" -m pytest -q -n auto "$@"

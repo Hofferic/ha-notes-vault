@@ -1,19 +1,24 @@
 ---
 name: ha-notes-vault
-description: Read and write the Notes Vault in Home Assistant, the Markdown notes kept on every entity, device, area, automation, script and scene, so what you learn about a house survives into the next session. Load this at the start of any task on a Home Assistant instance that has the notes_vault integration (the notes_vault.* actions exist), before investigating or changing anything, not after. The notes may already hold the answer, and anything you learn or change afterwards belongs in them.
+description: Read and write the Notes Vault in Home Assistant, the Markdown notes kept on every entity, device, area, automation, script and scene, so what you learn about a house survives into the next session. Load this at the start of any task on a Home Assistant instance that has the notes_vault integration (the notes_vault__* tools or the notes_vault.* actions exist), before investigating or changing anything, not after. The notes may already hold the answer, and anything you learn or change afterwards belongs in them.
 ---
 
 # Notes Vault
 
 Notes Vault keeps a Markdown note on every entity, device and area in Home Assistant, plus any other notes the user writes, as an Obsidian-format vault. It's the house's memory: where a device physically is, which breaker it's on, why an automation has a delay, what was already tried and didn't work. Home Assistant's registries and states don't hold any of that, and you start every session without it.
 
-You reach it through Home Assistant actions (services) in the `notes_vault` domain. Every read returns response data, so call them with response data enabled.
+There are two ways to reach it, and they do the same things:
+
+- **Tools called `notes_vault__…`**, from Home Assistant's own MCP server (they may have a prefix of that server's). Use these if you have them: `search`, `read`, `edit`, `write`, `list`, `move`, `delete`.
+- **Home Assistant actions** (services) in the `notes_vault` domain, through any tool that can call actions. Every read returns response data, so call them with response data enabled.
+
+Below, actions are named. The tools match: `read` is `get_note` and `read_file`, `edit` is `edit_note`, `write` is `set_note` with the text of the whole note, by target or by `path`. Unlike `write_file`, it keeps the frontmatter; pass `properties` to change that.
 
 ## The loop
 
 1. **Before working on something, read its note.** Do this first, before investigating logs, history or config: the note may already explain the problem or say what was tried. `notes_vault.get_note` with its `entity_id`, `device_id` or `area_id`. For an automation, script or scene, pass its `entity_id` (`automation.leak_alert`). Read the device's note too when you're about to work on one of its entities: quirks usually live there.
 2. **Before asking the user about the house, search.** `notes_vault.search` with a few words. The answer may already be written down.
-3. **After you learn something, write it down.** Append to the note with `notes_vault.set_note` and `append: true`. Do it when you learn it, not at the end of the session.
+3. **After you learn something, write it down.** Add it to the section it belongs in with `notes_vault.edit_note`, or to the end with `notes_vault.set_note` and `append: true`. Do it when you learn it, not at the end of the session.
 4. **Anything that isn't about one entity, device or area** (the network layout, an ongoing project, a debugging log that spans devices) goes in its own file with `notes_vault.write_file`, and gets linked from the notes it touches.
 
 ### What's worth writing
@@ -33,6 +38,7 @@ Don't write current state (it's stale in a minute and Home Assistant already has
 | --- | --- | --- |
 | `get_note` | Read the note of one entity, device or area | no |
 | `set_note` | Replace, or append to (`append: true`), that note | yes |
+| `edit_note` | Change part of a note: `edits`, `properties`. Takes a target or a `path` | yes |
 | `search` | Find notes containing **every** word of `query` (in path or content). `limit` (default 20), `folder` | yes |
 | `read_file` | Read any file by `path` | yes |
 | `write_file` | Create or overwrite a file (`append: true` to add to it). Missing folders are created | yes |
@@ -48,7 +54,7 @@ Target fields (`entity_id`, `device_id`, `area_id`) are mutually exclusive; pass
 
 How you call an action depends on your tools:
 
-- **An MCP server for Home Assistant** that can call actions with response data (for example a generic "call service" tool): domain `notes_vault`, the action name, the fields as data, and response data on. Home Assistant's built-in MCP Server integration only exposes Assist tools, not arbitrary actions, so it can't reach these.
+- **An MCP server for Home Assistant** that can call actions with response data (for example a generic "call service" tool): domain `notes_vault`, the action name, the fields as data, and response data on.
 - **The REST API**, with a long-lived access token of an administrator:
 
   ```bash
@@ -73,11 +79,15 @@ If `notes_vault` actions don't exist, the integration isn't installed or isn't l
   "note": "## Where it is\nUtility room, outdoor unit behind the [[Garden]] shed. ...",
   "frontmatter": {"ha_type": "device", "name": "Heat pump", "area": "[[Home Assistant/Areas/Utility room|Utility room]]", "...": "..."},
   "links": {"Garden": {"path": "Home Assistant/Areas/Garden.md", "type": "area", "id": "garden"}},
+  "hash": "9f2c1a7be0d45c38",
+  "sections": [{"section": "Where it is", "level": 2, "hash": "51b0c7d2aa93e6f4"}],
   "template": null,
   "mtime": 1790326657.1
 }
 ```
 
+- `hash` stands for the text you read, and each entry in `sections` has one for that section. You need them to replace or delete text.
+- Pass `section` to read only one section of a long note.
 - `note` is the body only. The frontmatter is Home Assistant's and comes back separately.
 - `links` resolves every wikilink in the body to a path and, for entities, devices and areas, their type and ID. Follow the ones that look relevant (`get_note` for an entity, device or area, `read_file` for anything else).
 - For automations and scripts, the frontmatter lists the `entities`, `devices` and `areas` they touch. For entities, it has the `device` and `area`, and for helpers (groups, template sensors, utility meters) the `entities` they're built from. An integration's note lists its devices and the entities without a device; read it with `read_file`, since the actions only target entities, devices and areas.
@@ -87,7 +97,26 @@ If `notes_vault` actions don't exist, the integration isn't installed or isn't l
 
 **First note on something:** take `template.body` from `get_note` (or call `get_template`), fill in the sections you know, drop nothing, leave the ones you don't know empty, and write it with `set_note` and `append: false`. Following the template keeps your notes looking like the user's.
 
-**Note that already has content:** `set_note` with `append: true` adds your text at the end, after a blank line. Add under a short heading or as a dated bullet so it reads well there. Only replace (`append: false`) when you mean to restructure the whole note, and then start from the current `note` so nothing the user wrote is lost.
+**Note that already has content:** change only the part you mean to, with `edit_note`:
+
+```json
+{"device_id": "…", "edits": [
+  {"op": "append", "section": "Log", "content": "- 2026-01-10: new CR2032"},
+  {"op": "replace_text", "old_text": "flow 45 °C", "new_text": "flow 40 °C"},
+  {"op": "replace_section", "section": "Heating > Settings", "content": "…", "expected_hash": "51b0c7d2aa93e6f4"}
+]}
+```
+
+- `append` and `prepend` add `content` to a `section`, or to the whole note without one. `insert_before` and `insert_after` put it next to a `section`.
+- `replace_text` needs `old_text` to be there exactly once. Include enough around it.
+- `replace_section` replaces everything below the heading, subsections too, and `delete_section` removes both. They need that section's `hash` as `expected_hash`.
+- Name a section by its heading, or by the path of headings if there are several of that name.
+- All edits are made, or none.
+- `properties` sets frontmatter of the user's, such as `tags`; null removes one. Home Assistant's own keys are refused.
+
+**Replacing a whole note** (`set_note` with `append: false`, `write_file`) is for restructuring it. It needs the note's `hash` as `expected_hash`.
+
+**If a change is refused because the note changed,** someone else wrote in it: the user, or another assistant. Read it again, make your change to what's there now, and use the new hash. Never repeat the text you had before.
 
 `set_note` keeps the generated frontmatter. Always use it for entity, device and area notes, not `write_file`: `write_file` replaces the whole file, frontmatter included.
 

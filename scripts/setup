@@ -18,5 +18,6 @@ PY
 [ -d .venv ] || "$PYTHON" -m venv .venv
 .venv/bin/pip install --upgrade pip --quiet
 .venv/bin/pip install -r requirements-test.txt
+.venv/bin/python scripts/install-fixtures
 
 echo "Ready. Run scripts/test."

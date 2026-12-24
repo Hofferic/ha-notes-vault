@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  # Tied to the pin in requirements-test.txt: Home Assistant 2026.8 needs 3.14.2+.
+  # Tied to the pin in requirements-test.txt: Home Assistant 2026.12 needs 3.14.2+.
   PYTHON_VERSION: "3.14"
 
 jobs:
@@ -38,8 +38,9 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
       - run: pip install -r requirements-test.txt
+      - run: python scripts/install-fixtures
       - name: pytest
-        run: python -m pytest -q
+        run: python -m pytest -q -n auto
 
   translations:
     name: Translations match strings.json

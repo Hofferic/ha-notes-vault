@@ -17,7 +17,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/HACS-custom-41BDF5.svg" alt="HACS custom repository">
-  <img src="https://img.shields.io/badge/Home%20Assistant-2026.8%2B-41BDF5" alt="Home Assistant 2026.8+">
+  <img src="https://img.shields.io/badge/Home%20Assistant-2026.12%2B-41BDF5" alt="Home Assistant 2026.12+">
   <img src="https://img.shields.io/badge/status-beta-yellow" alt="Status: beta">
   <img src="https://img.shields.io/badge/config-no%20YAML-brightgreen" alt="No YAML">
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT">
@@ -28,6 +28,10 @@
 Every home has facts that live nowhere: which breaker the boiler is on, when the smoke detector battery was replaced, why that automation waits 40 seconds. An AI assistant working on Home Assistant has it worse: it spends an hour working out why the heat pump ignores the thermostat, fixes it, and the next session starts from zero.
 
 Notes Vault gives Home Assistant a notes vault, with a generated note for every entity, device, area and integration. You write in it from the Home Assistant UI, your assistant reads and writes it through Home Assistant actions, and because it's a plain Obsidian-format folder you can open it in Obsidian too.
+
+> **This is a fork** of [FezVrasta/ha-notes-vault](https://github.com/FezVrasta/ha-notes-vault), which hasn't changed since November 2026. It builds on [Cyborgy321's fork](https://github.com/Cyborgy321/ha-notes-vault) (reading view, tables, pictures, files, diagrams, history), with fixes from [jrigling](https://github.com/jrigling/ha-notes-vault), [davbebawy](https://github.com/davbebawy/ha-notes-vault) and [thoppa](https://github.com/thoppa/ha-notes-vault). New here: [tools for Home Assistant's own MCP server](#tools-over-mcp), [edits to part of a note, and hashes that stop outdated ones](#changing-notes-safely), a panel that stays fast with thousands of notes, and photos stored without the place they were taken.
+>
+> It has the same domain and the same vault, so it installs over any of them. Back up first.
 
 - [What you get](#what-you-get)
 - [Install](#install)
@@ -64,7 +68,7 @@ Notes Vault gives Home Assistant a notes vault, with a generated note for every 
 - **Reading first.** Every note opens in a reading view, with **Edit** at the top. There are [two ways to write](#reading-and-editing).
 - **A generated note for everything**, linked to its device, area, integration and whatever it's built from, so Obsidian's graph and backlinks show how your home fits together.
 - **Templates**, so a light's note asks for the bulb and the breaker and a battery device's for a replacement log.
-- **Actions for AI and automations**, plus a skill that teaches assistants to use them.
+- **[Tools over MCP](#tools-over-mcp) and actions** for AI and automations, plus a skill that teaches assistants to use them.
 - **WebDAV sync** with Obsidian and any other WebDAV client.
 - **[A log of every change](#the-log-of-changes)**, in a local Git repository.
 - **A dashboard card**, `custom:notes-vault-card`, for the note of one entity, device or area.
@@ -86,7 +90,7 @@ The editor has two modes, remembered per browser:
 - **Formatted:** a live preview with a toolbar, and Ctrl/Cmd+B, I and K. Tables stay drawn as tables: click a cell to edit it, move on with Tab and Enter, and add or remove rows and columns below the table.
 - **Markdown:** the plain source.
 
-**Pictures** can be pasted, dropped in, or picked with the toolbar, in the text or in a table cell. They're stored in the vault's hidden `.images/` folder and written as `![[name.png]]`; `![[name.png|300]]` sets a width. In Formatted mode, click a picture to select it: drag its corner to resize it, or drag the picture to another line or table cell. The toolbar then has buttons for its size, moving it up or down, and deleting it. A picture no note has used for 5 days is deleted, and old versions in the trash don't count. Obsidian doesn't see hidden folders, so these pictures only show in Home Assistant.
+**Pictures** can be pasted, dropped in, or picked with the toolbar, in the text or in a table cell. They're stored in the vault's hidden `.images/` folder and written as `![[name.png]]`; `![[name.png|300]]` sets a width. In Formatted mode, click a picture to select it: drag its corner to resize it, or drag the picture to another line or table cell. The toolbar then has buttons for its size, moving it up or down, and deleting it. A picture no note has used for 5 days is deleted, and old versions in the trash don't count. Obsidian doesn't see hidden folders, so these pictures only show in Home Assistant. A photo is stored as a JPEG of at most 2560 pixels, without the position, time and camera a phone puts in it. Attach it as a file to keep the original.
 
 **Files** of any kind, up to 1 GB each, attach the same way: drop or paste them, or use the paperclip in the toolbar. The note shows a box with the name and size, and clicking it downloads the file. They're stored in the vault's hidden `.files/` folder and written as `![[name.pdf|Boiler manual.pdf]]`, where the part after the `|` is the name shown and downloaded. In Formatted mode, Backspace after a box takes it out of the note, and a file no note has used for 5 days is deleted. A picture added with the paperclip is attached as a file instead of shown.
 
@@ -113,23 +117,58 @@ They don't take notes unless they're told to, so the repository ships a skill th
 **Claude Code:**
 
 ```bash
-claude plugin marketplace add Cyborgy321/ha-notes-vault
+claude plugin marketplace add Hofferic/ha-notes-vault
 claude plugin install ha-notes-vault@ha-notes-vault
 ```
 
-**Claude.ai and Claude Desktop:** download [`ha-notes-vault-skill.zip`](https://github.com/Cyborgy321/ha-notes-vault/releases/latest/download/ha-notes-vault-skill.zip) and upload it in **Settings → Capabilities → Skills**.
+**Claude.ai and Claude Desktop:** download [`ha-notes-vault-skill.zip`](https://github.com/Hofferic/ha-notes-vault/releases/latest/download/ha-notes-vault-skill.zip) and upload it in **Settings → Capabilities → Skills**.
 
 **Cursor, Codex, OpenCode, Gemini CLI and other agents that read skills:**
 
 ```bash
-npx skills add Cyborgy321/ha-notes-vault
+npx skills add Hofferic/ha-notes-vault
 ```
 
-The assistant needs a Home Assistant MCP server that can call actions with response data. These are the actions:
+### Tools over MCP
+
+Home Assistant's own [MCP server](https://www.home-assistant.io/integrations/mcp_server/) offers the vault as tools, with nothing to set up here. They belong to the **Home Assistant** API, so the server has to serve that one or all of them, and the user signing in has to be an administrator. Voice control doesn't get them.
+
+| Tool | Does |
+| --- | --- |
+| `notes_vault__search` | Find notes containing every word of a query |
+| `notes_vault__read` | Read the note of an entity, device or area, or any note by path, or one section of it |
+| `notes_vault__edit` | Change part of a note, or its properties |
+| `notes_vault__write` | Create a note, or replace its text |
+| `notes_vault__list` | List a folder |
+| `notes_vault__move` | Rename or move a note, and every link to it |
+| `notes_vault__delete` | Move a note to the trash |
+
+### Changing notes safely
+
+Reading a note returns a `hash` of its text, and one for each of its sections. Replacing or deleting text takes that hash as `expected_hash`. If the note changed in the meantime, or there is no hash, nothing is written and the answer says to read it again. So an assistant can't overwrite what you, Obsidian or another session wrote since it looked.
+
+Changing part of a note doesn't need the whole of it. These operations go in `edits`, and are made all together or not at all:
+
+| `op` | Takes | Needs a hash |
+| --- | --- | --- |
+| `append`, `prepend` | `content`, and a `section` or the whole note | no |
+| `insert_before`, `insert_after` | `content`, `section` | no |
+| `replace_text` | `old_text` that is there exactly once, `new_text` | no |
+| `replace_section` | `section`, `content` for everything below the heading | the section's |
+| `delete_section` | `section` | the section's |
+
+A section is named by its heading, or by the path of headings to it: `Heating > Settings`. Its hash only covers the section, so a change elsewhere in the note doesn't get in the way.
+
+An automation that overwrites a note without reading it first is refused too. If you have one, turn off **Protect notes from outdated changes** in the [options](#options). The MCP tools always ask for the hash.
+
+### Actions
+
+Any MCP server that can call actions with response data can use these, and so can scripts and automations:
 
 | Action | Does |
 | --- | --- |
 | `get_note` / `set_note` | Read, replace or append to the note of an entity, device or area |
+| `edit_note` | Change part of a note, by its target or its path |
 | `search` | Find notes containing every word of a query |
 | `get_template` / `list_templates` | The template that fits something, or all of them |
 | `read_file` / `write_file` / `delete_file` / `list_files` | Any file in the vault |
@@ -276,6 +315,7 @@ They're written once and then yours: change a view, delete one, and an update wo
 | Skip these integrations, labels, devices, entities | none | Skipping a device skips its entities |
 | Serve the vault over WebDAV | on | |
 | Keep a log of changes | on | See [The log of changes](#the-log-of-changes) |
+| Protect notes from outdated changes | on | See [Changing notes safely](#changing-notes-safely) |
 
 Filters only stop *empty* notes from being generated. Anything you've written in keeps its file.
 
