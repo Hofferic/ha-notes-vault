@@ -318,7 +318,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
                     for e in manager.vault.list_dir(folder)
                     if not e.path.rsplit("/", 1)[-1].startswith(".")
                 ]
-            return [asdict(e) for e in entries]
+            return [
+                {k: v for k, v in asdict(e).items() if k not in ("is_link", "inode")}
+                for e in entries
+            ]
 
         try:
             files = await hass.async_add_executor_job(_list)

@@ -102,6 +102,7 @@ from .templates import (
 )
 from .vault import (
     MARKDOWN_SUFFIX,
+    FileInfo,
     Incoming,
     InvalidPathError,
     Note,
@@ -1226,9 +1227,11 @@ class NotesVault:
         index: dict[DocKey, str] = {}
         # Two files claiming one object: the one in the generated folder is it, and of
         # two there the shortest name, as a copy's is "name 1" or "name (conflict)".
-        for path in sorted(self.vault.iter_markdown(), key=lambda p: (len(p), p)):
+        files = self.vault.markdown_files()
+        for entry in sorted(files, key=lambda e: (len(e.path), e.path)):
+            path = entry.path
             try:
-                fm = self.vault.read_frontmatter(path)
+                fm = self.vault.known(entry).note.frontmatter
             except (OSError, VaultError):
                 continue
             kind, ha_id = fm.get("ha_type"), fm.get("ha_id")
@@ -1594,6 +1597,7 @@ class NotesVault:
             note, mtime = await self.hass.async_add_executor_job(
                 self._read_existing, path
             )
+        docs: dict[DocKey, Doc] | None = None
         if note is None:
             docs = self.build_docs(references=False)
             doc = docs.get(key)
@@ -1613,7 +1617,7 @@ class NotesVault:
             template = {"name": record.get("template"), "body": note.body.strip("\n")}
             note = Note(note.frontmatter, "")
         elif note is None or not note.body.strip():
-            template = await self.async_template(key)
+            template = await self.async_template(key, docs=docs)
         return {
             "template": template,
             "path": path,
@@ -1640,7 +1644,10 @@ class NotesVault:
     @callback
     def ha_target(self, path: str) -> dict[str, str] | None:
         """Return the entity, device or area a generated note belongs to."""
-        key = self.key_for_path(path)
+        return self._describe(self.key_for_path(path))
+
+    @callback
+    def _describe(self, key: DocKey | None) -> dict[str, str] | None:
         if key is None:
             return None
         kind, ha_id = key
@@ -1649,12 +1656,21 @@ class NotesVault:
             return {"type": kind, "id": entry.entity_id if entry else ha_id}
         return {"type": kind, "id": ha_id}
 
-    async def async_resolve_links(self, text: str) -> dict[str, dict[str, str]]:
+    def _link_names(self, files: list[FileInfo] | None = None) -> dict[str, str]:
+        """Map what a link can say to the note it means. Runs in the executor."""
+        if files is None:
+            files = self.vault.markdown_files()
+        return link_names([link_target(entry.path) for entry in files])
+
+    async def async_resolve_links(
+        self, text: str, names: dict[str, str] | None = None
+    ) -> dict[str, dict[str, str]]:
         """Map each wikilink target in the text to the note and object behind it.
 
         Targets resolve the way Obsidian resolves them: by full path, or by file name
         alone. Each resolved link has the note's `path`, and for generated notes the
         `type` and `id` of the entity, device or area. Unresolved links are left out.
+        `names` is what `_link_names` returned, if the caller has it already.
         """
         # In a table the | after a target is written \\|.
         targets = {
@@ -1662,17 +1678,20 @@ class NotesVault:
         }
         if not targets:
             return {}
-        paths = await self.hass.async_add_executor_job(self._markdown_paths)
-        names = link_names([link_target(path) for path in paths])
+        if names is None:
+            names = await self.hass.async_add_executor_job(self._link_names)
+        keys = {path: key for key, path in self.index.items()}
         links: dict[str, dict[str, str]] = {}
         for target in targets:
             if (full := names.get(target)) is None:
                 continue
             path = full + MARKDOWN_SUFFIX
-            links[target] = {"path": path, **(self.ha_target(path) or {})}
+            links[target] = {"path": path, **(self._describe(keys.get(path)) or {})}
         return links
 
-    def _backlinks(self, path: str) -> list[dict[str, str]]:
+    def _backlinks(
+        self, path: str, files: list[FileInfo], names: dict[str, str]
+    ) -> list[dict[str, str]]:
         """Find the notes linking to a path, and how. Runs in the executor.
 
         The snippet is readable text, not source: a link from a property reads
@@ -1681,14 +1700,16 @@ class NotesVault:
         """
         full = link_target(path)
         stem = PurePosixPath(full).name
-        names = link_names([link_target(p) for p in self.vault.iter_markdown()])
         # The bare name may mean another note.
         written = {full, stem} if names.get(stem, full) == full else {full}
         pattern = re.compile(
             r"\[\[(?:" + "|".join(map(re.escape, written)) + r")(?=\\?\||[\]#^])"
         )
+        # A name with one of these in it can't be told from a link to a heading.
+        plain = not re.search(r"[\]|#^\\]", full)
         found: list[dict[str, str]] = []
-        for other in self.vault.iter_markdown():
+        for entry in files:
+            other = entry.path
             # The index links everything; listing it everywhere would be noise.
             # Room pages link to their area only to show it; they aren't mentions.
             if other in (path, self.index_path) or other.startswith(
@@ -1696,12 +1717,14 @@ class NotesVault:
             ):
                 continue
             try:
-                text = self.vault.read_text(other)
+                known = self.vault.known(entry)
             except (OSError, VaultError):
                 continue
-            if not pattern.search(text):
+            if plain and known.links.isdisjoint(written):
                 continue
-            note = parse_note(text)
+            if not pattern.search(known.text):
+                continue
+            note = known.note
             snippet = next(
                 (
                     f"{key}: {plain_text(value)}"
@@ -1719,15 +1742,24 @@ class NotesVault:
             found.append({"path": other, "snippet": snippet[:200]})
         return found
 
+    def _read_with_backlinks(
+        self, path: str
+    ) -> tuple[Note | None, float | None, list[dict[str, str]], dict[str, str]]:
+        """Read a note and what links to it, from one listing. Runs in the executor."""
+        try:
+            note, mtime = self._read_existing(path)
+        except VaultError:
+            note, mtime = None, None
+        files = self.vault.markdown_files()
+        names = self._link_names(files)
+        return note, mtime, self._backlinks(path, files, names), names
+
     async def async_get_file(self, path: str) -> dict[str, Any]:
         """Return any note in the vault, with its resolved links and backlinks."""
         path = self.vault.normalize(path)
-        try:
-            note, mtime = await self.hass.async_add_executor_job(
-                self._read_existing, path
-            )
-        except VaultError:
-            note, mtime = None, None
+        note, mtime, backlinks, targets = await self.hass.async_add_executor_job(
+            self._read_with_backlinks, path
+        )
         # A generated note still holding its untouched template is an empty note.
         template = None
         key = self.key_for_path(path)
@@ -1741,7 +1773,6 @@ class NotesVault:
                 note = Note(note.frontmatter, "")
             else:
                 template = await self.async_template(key)
-        backlinks = await self.hass.async_add_executor_job(self._backlinks, path)
         names = self._display_names()
         for backlink in backlinks:
             backlink["name"] = names.get(backlink["path"])
@@ -1750,7 +1781,7 @@ class NotesVault:
             "exists": note is not None,
             "note": note.body.strip("\n") if note else "",
             "frontmatter": note.frontmatter if note else {},
-            "links": await self.async_resolve_links(note.body) if note else {},
+            "links": await self.async_resolve_links(note.body, targets) if note else {},
             "backlinks": backlinks,
             "template": template,
             "ha": self.ha_target(path),
@@ -1978,7 +2009,13 @@ class NotesVault:
         `async_set_file`. `keep_previous` copies what's being replaced to the trash.
         """
         async with self.lock:
-            docs = self.build_docs()
+            # Only a note that has no file yet needs the house described, which takes
+            # a while and holds up everything else in Home Assistant.
+            path = self.index.get(key)
+            there = path is not None and await self.hass.async_add_executor_job(
+                self.vault.exists, path
+            )
+            docs = {} if there else self.build_docs()
             # A note kept for something no longer described (a skipped HACS device,
             # a removed entity) is still in the index and still readable, so it
             # stays writable. Only creating a note needs a doc.
@@ -2085,11 +2122,12 @@ class NotesVault:
         skip = (f"{self.templates_folder}/", f"{self.bases_folder}/")
         views = self.view_note_paths
         sections: dict[str, list[tuple[str, str]]] = {}
-        for path in self.vault.iter_markdown():
+        for entry in self.vault.markdown_files():
+            path = entry.path
             if path == self.index_path or path.startswith(skip) or path in views:
                 continue
             try:
-                note = self.vault.read_note(path)
+                note = self.vault.known(entry).note
             except (OSError, VaultError):
                 continue
             label = str(
@@ -2262,9 +2300,10 @@ class NotesVault:
         folder = self.rooms_folder
         existing: dict[str, str] = {}
         if self.vault.exists(folder):
-            for path in self.vault.iter_markdown(folder):
+            for entry in self.vault.markdown_files(folder):
+                path = entry.path
                 try:
-                    fm = self.vault.read_frontmatter(path)
+                    fm = self.vault.known(entry).note.frontmatter
                 except (OSError, VaultError):
                     continue
                 if fm.get("ha_type") == KIND_ROOM and isinstance(fm.get("ha_id"), str):
@@ -2301,9 +2340,10 @@ class NotesVault:
         if not self.vault.exists(self.templates_folder):
             return []
         templates: list[Template] = []
-        for path in self.vault.iter_markdown(self.templates_folder):
+        for entry in self.vault.markdown_files(self.templates_folder):
+            path = entry.path
             try:
-                note = self.vault.read_note(path)
+                note = self.vault.known(entry).note
             except (OSError, VaultError):
                 continue
             name = PurePosixPath(link_target(path)).name
@@ -2403,11 +2443,20 @@ class NotesVault:
         ]
 
     async def async_template(
-        self, key: DocKey, name: str | None = None
+        self,
+        key: DocKey,
+        name: str | None = None,
+        *,
+        docs: dict[DocKey, Doc] | None = None,
     ) -> dict[str, Any] | None:
-        """Render the named template, or the best match, for an object."""
+        """Render the named template, or the best match, for an object.
+
+        Describing the house takes a while and can't leave the event loop, so a
+        caller that has just done it hands over its `docs`.
+        """
         templates = await self.hass.async_add_executor_job(self._load_templates)
-        docs = self.build_docs(references=False)
+        if docs is None:
+            docs = self.build_docs(references=False)
         if key not in docs:
             return None
         facts, values = self._template_context(docs, key)

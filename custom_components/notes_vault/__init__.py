@@ -58,7 +58,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(NotesVaultFileUploadView)
     hass.http.register_view(NotesVaultFileView)
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(FRONTEND_URL, str(FRONTEND_DIR), cache_headers=False)]
+        # The address changes with the files, so the browser can keep them: the
+        # editor alone is 430 KB, fetched again on every visit otherwise.
+        [StaticPathConfig(FRONTEND_URL, str(FRONTEND_DIR), cache_headers=True)]
     )
     return True
 

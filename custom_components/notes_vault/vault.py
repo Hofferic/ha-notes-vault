@@ -30,6 +30,10 @@ _FRONTMATTER = re.compile(
 
 MARKDOWN_SUFFIX = ".md"
 
+#: libyaml reads the same YAML about ten times faster. Only for reading: its writer
+#: lays some text out differently, which would rewrite notes that didn't change.
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
 #: A byte that isn't UTF-8 is read as Windows would have written it, so that saving a
 #: note from an old editor doesn't lose its accents.
 _DECODE_ERRORS = "notes_vault_cp1252"
@@ -118,6 +122,40 @@ class FileInfo:
     mtime: float
     #: A link, which can lead out of the vault.
     is_link: bool = False
+    #: Every write renames a new file into place, so this tells two versions apart
+    #: even when their size and time are the same.
+    inode: int = 0
+
+
+class KnownNote:
+    """A Markdown file as last read, kept in memory.
+
+    Shared by everything that goes over the whole vault, so it's only for reading:
+    to change a note, take a fresh copy from `Vault.read_note`.
+    """
+
+    __slots__ = ("_links", "_note", "stamp", "text")
+
+    def __init__(self, stamp: tuple[float, int, int], text: str) -> None:
+        """Keep the text. The rest is worked out once something asks for it."""
+        self.stamp = stamp
+        self.text = text
+        self._note: Note | None = None
+        self._links: frozenset[str] | None = None
+
+    @property
+    def note(self) -> Note:
+        """The text split into frontmatter and body. Not to be changed."""
+        if self._note is None:
+            self._note = parse_note(self.text)
+        return self._note
+
+    @property
+    def links(self) -> frozenset[str]:
+        """What the wikilinks in it point at, as written."""
+        if self._links is None:
+            self._links = frozenset(_LINK_START.findall(self.text))
+        return self._links
 
 
 def safe_name(name: str) -> str:
@@ -225,7 +263,7 @@ def parse_note(text: str) -> Note:
     raw = match.group(1) or ""
     body = text[match.end() :]
     try:
-        data = yaml.safe_load(raw) if raw.strip() else {}
+        data = yaml.load(raw, _YAML_LOADER) if raw.strip() else {}  # noqa: S506
     except (yaml.YAMLError, ValueError, TypeError, RecursionError):
         # Not only YAMLError: a date like 2024-02-30 is a ValueError.
         return Note({}, body, valid=False, raw=match.group(0))
@@ -252,6 +290,8 @@ def render_note(frontmatter: dict[str, Any], body: str) -> str:
 
 
 _LINK_WITH_LABEL = re.compile(r"!?\[\[([^\]|]+)(?:\|([^\]]*))?\]\]")
+#: The target of a link: all up to its label, heading or block, or its end.
+_LINK_START = re.compile(r"\[\[([^\]|#^\\\n]+)(?=\\?\||[\]#^])")
 _MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
 
@@ -304,6 +344,8 @@ class Vault:
     def __init__(self, root: Path) -> None:
         """Wrap a folder. It is created on first use."""
         self.root = root
+        #: What was read before, by path. See `known`.
+        self._known: dict[str, KnownNote] = {}
 
     def ensure(self) -> None:
         """Create the root folder if it does not exist."""
@@ -405,6 +447,7 @@ class Vault:
                         0 if is_dir else st.st_size,
                         st.st_mtime,
                         entry.is_symlink() or entry.is_junction(),
+                        st.st_ino,
                     )
                 )
         entries.sort(key=lambda e: (not e.is_dir, e.path.lower()))
@@ -430,9 +473,32 @@ class Vault:
 
     def iter_markdown(self, path: str = "") -> Iterator[str]:
         """Yield the path of every Markdown file below a folder, skipping hidden ones."""
-        for entry in self.walk(path):
-            if entry.path.endswith(MARKDOWN_SUFFIX):
-                yield entry.path
+        for entry in self.markdown_files(path):
+            yield entry.path
+
+    def markdown_files(self, path: str = "") -> list[FileInfo]:
+        """List every Markdown file below a folder, skipping hidden ones."""
+        files = [e for e in self.walk(path) if e.path.endswith(MARKDOWN_SUFFIX)]
+        if not self.normalize(path):
+            # The one listing that has them all, so what isn't in it is gone.
+            for gone in set(self._known).difference(e.path for e in files):
+                self._known.pop(gone, None)
+        return files
+
+    def known(self, entry: FileInfo) -> KnownNote:
+        """Return a listed Markdown file, read again only if it changed.
+
+        Going over the whole vault is what opening a note, searching and writing the
+        index have in common. Listing it is cheap; reading and parsing every note
+        each time is what made them slow. The files stay the truth: a change made by
+        a sync client or over the network shows up in the listing.
+        """
+        stamp = (entry.mtime, entry.size, entry.inode)
+        found = self._known.get(entry.path)
+        if found is None or found.stamp != stamp:
+            found = KnownNote(stamp, self.read_text(entry.path))
+            self._known[entry.path] = found
+        return found
 
     def read_bytes(self, path: str) -> bytes:
         """Read a file."""
@@ -656,12 +722,13 @@ class Vault:
         if not words:
             return []
         results: list[tuple[int, dict[str, Any]]] = []
-        for path in self.iter_markdown(folder):
+        for entry in self.markdown_files(folder):
+            path = entry.path
             if path in skip:
                 continue
             try:
-                text = self.read_text(path)
-            except VaultError:
+                text = self.known(entry).text
+            except (OSError, VaultError):
                 continue
             haystack = f"{path}\n{text}".lower()
             if not all(w in haystack for w in words):
@@ -754,8 +821,8 @@ class Vault:
         if not found:
             return {}
         names = set(found)
-        for path in self.iter_markdown():
-            text = self.read_text(path)
+        for entry in self.markdown_files():
+            text = self.known(entry).text
             names.difference_update(_IMAGE_NAME.findall(text))
             names.difference_update(_FILE_NAME.findall(text))
         kept: dict[str, float] = {}
@@ -813,8 +880,9 @@ class Vault:
         # YAML may double an apostrophe, so such a name can be there without matching.
         quoted = any("'" in target for target in targets)
         changed: list[str] = []
-        for path in self.iter_markdown():
-            text = self.read_text(path)
+        for entry in self.markdown_files():
+            path = entry.path
+            text = self.known(entry).text
             updated = rewrite(text)
             if updated == text and not quoted:
                 continue
