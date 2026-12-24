@@ -11,6 +11,7 @@
  * show notes never download it.
  */
 
+import { setTranslator, t } from "./i18n.js";
 import { autocompletion, completionStatus, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, redo } from "@codemirror/commands";
 import {
@@ -124,7 +125,7 @@ class CheckboxWidget extends WidgetType {
     const box = document.createElement("input");
     box.type = "checkbox";
     box.className = "cm-np-task";
-    box.setAttribute("aria-label", "Task done");
+    box.setAttribute("aria-label", t("Task done"));
     this.updateDOM(box);
     // Pressing it mustn't take focus from the text.
     box.addEventListener("mousedown", (ev) => ev.preventDefault());
@@ -411,7 +412,7 @@ const renderInline = (text, resolveLink) => {
       }
       if (!isPicture(name)) return match;
       const width = pictureWidth(label);
-      return keep(`<img alt="Picture" draggable="false" data-nth="${nth++}" data-picture="${escapeHtml(target.trim())}"${width ? ` width="${width}"` : ""}>`);
+      return keep(`<img alt="${t("Picture")}" draggable="false" data-nth="${nth++}" data-picture="${escapeHtml(target.trim())}"${width ? ` width="${width}"` : ""}>`);
     })
     .replace(/\[\[([^\]|#^]+)(?:[#^][^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_m, target, label) => {
       const resolved = resolveLink?.(target.trim()) || null;
@@ -730,6 +731,7 @@ const wikilinkCompletion = (listNotes) => async (context) => {
  * stores any other file, and `drawFile(link, name, label)` makes a link into the box
  * that shows it. `drawDiagram(element, source)` draws a Mermaid diagram, and `looks`
  * says what kinds of callout there are. `onError(message)` tells the user what went wrong with one.
+ * `translate(text, values)` says what the buttons do in the user's language.
  */
 export function createEditor({
   parent,
@@ -748,7 +750,9 @@ export function createEditor({
   drawDiagram,
   looks,
   onError,
+  translate,
 }) {
+  setTranslator(translate);
   const known = (value) => (value === "markdown" ? "markdown" : "formatted");
   let current = known(mode);
   let view;

@@ -6,6 +6,7 @@
  * mode need to know nothing about it.
  */
 
+import { t } from "./i18n.js";
 import { filesIn } from "./images.js";
 import { isolateHistory, redo, undo } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
@@ -121,15 +122,15 @@ class DrawnTable {
     this.bar = document.createElement("div");
     this.bar.className = "cm-np-table-bar";
     this.bar.setAttribute("role", "toolbar");
-    this.bar.setAttribute("aria-label", "Table");
+    this.bar.setAttribute("aria-label", t("Table"));
     this.bar.hidden = true;
     this.bar.addEventListener("mousedown", (ev) => ev.preventDefault());
     for (const [action, label, icon] of ACTIONS) {
       const button = document.createElement("button");
       button.type = "button";
-      button.title = label;
+      button.title = t(label);
       button.dataset.table = action;
-      button.setAttribute("aria-label", label);
+      button.setAttribute("aria-label", t(label));
       button.innerHTML = `<ha-icon icon="mdi:${icon}"></ha-icon>`;
       button.addEventListener("click", () => this.active && this[action](this.active.row, this.active.column));
       this.bar.append(button);

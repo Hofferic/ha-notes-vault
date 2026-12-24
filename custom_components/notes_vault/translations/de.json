@@ -1,0 +1,299 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Notes Vault einrichten",
+        "description": "Wähle den Ordner für den Vault im Konfigurationsverzeichnis von Home Assistant. Er wird angelegt, falls es ihn nicht gibt, und ist in jedem Backup enthalten.",
+        "data": {
+          "folder": "Vault-Ordner"
+        },
+        "data_description": {
+          "folder": "Relativ zum Konfigurationsverzeichnis, zum Beispiel `notes_vault`. Du kannst auch einen vorhandenen Obsidian-Vault angeben."
+        }
+      },
+      "reconfigure": {
+        "title": "Vault-Ordner umbenennen",
+        "description": "Der Vault liegt in `{folder}` im Konfigurationsverzeichnis von Home Assistant. Beim Speichern wird dieser Ordner umbenannt. Notizen, Bilder und Einstellungen bleiben erhalten.",
+        "data": {
+          "folder": "Vault-Ordner"
+        },
+        "data_description": {
+          "folder": "Relativ zum Konfigurationsverzeichnis."
+        }
+      }
+    },
+    "error": {
+      "invalid_folder": "Gib einen relativen Ordnernamen ohne `..` an, der nicht versteckt ist.",
+      "reserved_folder": "Home Assistant nutzt diesen Ordner für etwas anderes. Notizen unter www/ wären zum Beispiel öffentlich. Wähle einen anderen.",
+      "inside_vault": "Der neue Ordner darf nicht im jetzigen liegen.",
+      "folder_exists": "Es gibt schon einen Ordner mit diesem Namen, und er ist nicht leer. Es wurde nichts geändert. Wähle einen anderen Namen oder verschiebe den Ordner zuerst.",
+      "cannot_rename": "Der Ordner ließ sich nicht umbenennen, es wurde nichts geändert. Der Grund steht im Protokoll von Home Assistant."
+    },
+    "abort": {
+      "single_instance_allowed": "Notes Vault ist schon eingerichtet. Es gibt nur einen Vault.",
+      "reconfigure_successful": "Der Vault-Ordner ist auf dem neuesten Stand."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Erzeugte Notizen",
+        "description": "Jede Entität, jedes Gerät, jeder Bereich und jede Integration kann eine eigene Notiz bekommen, auf die du auch in Obsidian verlinken kannst. Filter verhindern nur leere Notizen: Was du beschrieben hast, behält seine Datei.",
+        "data": {
+          "base_folder": "Ordner für erzeugte Notizen",
+          "generate_entities": "Notizen für Entitäten erzeugen",
+          "generate_devices": "Notizen für Geräte erzeugen",
+          "generate_areas": "Notizen für Bereiche erzeugen",
+          "generate_integrations": "Notizen für Integrationen erzeugen",
+          "generate_views": "Obsidian-Ansichten anlegen",
+          "include_diagnostic": "Diagnose-Entitäten einschließen",
+          "include_config": "Konfigurations-Entitäten einschließen",
+          "include_hidden": "Ausgeblendete Entitäten einschließen",
+          "include_disabled": "Deaktivierte Entitäten und Geräte einschließen",
+          "include_service_devices": "Dienst-Geräte einschließen",
+          "exclude_domains": "Diese Domains auslassen",
+          "exclude_integrations": "Diese Integrationen auslassen",
+          "exclude_labels": "Alles mit diesen Labels auslassen",
+          "exclude_devices": "Diese Geräte und ihre Entitäten auslassen",
+          "exclude_entities": "Diese Entitäten auslassen",
+          "webdav": "Vault über WebDAV bereitstellen",
+          "history": "Änderungen aufzeichnen",
+          "start_note": "Zuerst lesen",
+          "require_hash": "Notizen vor veralteten Änderungen schützen",
+          "block_secrets": "Assistenten keine Passwörter schreiben lassen"
+        },
+        "data_description": {
+          "base_folder": "Im Vault. Leer lassen, um die Ordner Entities, Devices, Areas und Integrations auf die oberste Ebene zu legen.",
+          "generate_integrations": "Eine Notiz pro Integration, mit Links auf ihre Geräte und auf Entitäten ohne Gerät.",
+          "generate_views": "Obsidian Bases für Räume, Automationen, Integrationen, Batterien, letzte Änderungen und Aufräumen, dazu eine Seite pro Raum. Einmal angelegt gehören sie dir; die Raumseiten folgen deinen Bereichen.",
+          "include_service_devices": "Geräte, die Integrationen und Apps für sich selbst anlegen (Sonne, Backup, Cloud-Dienste). Ihre Entitäten sind in jedem Fall in der Notiz der Integration verlinkt.",
+          "webdav": "Nötig für das Plugin remotely-save in Obsidian. Angemeldet wird mit einem langlebigen Zugangstoken eines Administrators.",
+          "history": "Zeichnet jede Änderung an einer Notiz in einem Git-Repository auf diesem System auf, in .storage/notes_vault.git. Es wird nirgendwohin gesendet. Gelöschter Text bleibt darin. Ausschalten beendet die Aufzeichnung und behält, was schon da ist.",
+          "start_note": "Eine Notiz oder ein Ordner, den jeder Assistent vor allem anderen lesen soll, etwa deine Arbeitsregeln. Relativ zum Vault, zum Beispiel `Claude/Arbeitsregeln.md`. Darauf weisen nur die Tools des MCP-Servers von Home Assistant hin.",
+          "require_hash": "Wer eine Notiz oder Datei per Aktion ersetzt, muss den Hash vom Lesen mitgeben. Hat sich die Notiz inzwischen geändert oder fehlt der Hash, wird nichts geschrieben. Nur für Automationen ausschalten, die Notizen überschreiben, ohne sie zu lesen.",
+          "block_secrets": "Lehnt Text aus Aktionen und von Assistenten ab, der wie ein Passwort, Schlüssel oder Token aussieht. Erkannt wird nur die Form, also nicht alles. Was du selbst tippst, wird nicht geprüft."
+        }
+      }
+    },
+    "error": {
+      "invalid_folder": "Gib einen relativen Namen ohne `..` an."
+    }
+  },
+  "services": {
+    "get_note": {
+      "name": "Notiz lesen",
+      "description": "Liefert die Notiz einer Entität, eines Geräts oder eines Bereichs mit Pfad, Link und Hash.",
+      "fields": {
+        "entity_id": {
+          "name": "Entität",
+          "description": "Die Entität, um deren Notiz es geht."
+        },
+        "device_id": {
+          "name": "Gerät",
+          "description": "Das Gerät, um dessen Notiz es geht."
+        },
+        "area_id": {
+          "name": "Bereich",
+          "description": "Der Bereich, um dessen Notiz es geht."
+        },
+        "section": {
+          "name": "Abschnitt",
+          "description": "Nur diesen Abschnitt liefern: seine Überschrift oder der Pfad der Überschriften, etwa `Heizung > Einstellungen`. Der Hash gilt dann für den Abschnitt."
+        }
+      }
+    },
+    "set_note": {
+      "name": "Notiz schreiben",
+      "description": "Ersetzt die Notiz einer Entität, eines Geräts oder Bereichs oder hängt an sie an. Die erzeugte Frontmatter bleibt, eine ersetzte Fassung liegt 30 Tage im Papierkorb des Vaults.",
+      "fields": {
+        "entity_id": {
+          "name": "Entität",
+          "description": "Die Entität, um deren Notiz es geht."
+        },
+        "device_id": {
+          "name": "Gerät",
+          "description": "Das Gerät, um dessen Notiz es geht."
+        },
+        "area_id": {
+          "name": "Bereich",
+          "description": "Der Bereich, um dessen Notiz es geht."
+        },
+        "note": {
+          "name": "Notiz",
+          "description": "Text in Markdown. Verlinke mit Wikilinks wie [[light.kitchen]]."
+        },
+        "append": {
+          "name": "Anhängen",
+          "description": "Ans Ende anfügen, statt zu ersetzen."
+        },
+        "expected_hash": {
+          "name": "Erwarteter Hash",
+          "description": "Der `hash` vom Lesen. Hat sich die Notiz seitdem geändert, wird nichts geschrieben. Nötig, um eine Notiz mit Text zu ersetzen."
+        }
+      }
+    },
+    "edit_note": {
+      "name": "Notiz bearbeiten",
+      "description": "Ändert einen Teil einer Notiz und lässt den Rest, wie er ist. Alle Änderungen werden gemacht oder keine.",
+      "fields": {
+        "entity_id": {
+          "name": "Entität",
+          "description": "Die Entität, um deren Notiz es geht."
+        },
+        "device_id": {
+          "name": "Gerät",
+          "description": "Das Gerät, um dessen Notiz es geht."
+        },
+        "area_id": {
+          "name": "Bereich",
+          "description": "Der Bereich, um dessen Notiz es geht."
+        },
+        "path": {
+          "name": "Pfad",
+          "description": "Jede andere Notiz, relativ zum Vault."
+        },
+        "edits": {
+          "name": "Änderungen",
+          "description": "Liste von Änderungen, der Reihe nach. `op` ist `replace_text` (`old_text`, der genau einmal vorkommt, und `new_text`), `append` oder `prepend` (`content`, an `section` oder die ganze Notiz), `insert_before` oder `insert_after` (`content`, neben `section`), `replace_section` (`content` für alles unter der Überschrift von `section`) oder `delete_section`. Die letzten beiden brauchen `expected_hash`."
+        },
+        "properties": {
+          "name": "Eigenschaften",
+          "description": "Frontmatter-Eigenschaften, etwa Tags. Null entfernt eine. Die von Home Assistant lassen sich nicht ändern."
+        },
+        "expected_hash": {
+          "name": "Erwarteter Hash",
+          "description": "Der `hash` vom Lesen. Hat sich die Notiz seitdem geändert, wird nichts geschrieben. Nötig, um eine Notiz mit Text zu ersetzen."
+        }
+      }
+    },
+    "add_log_entry": {
+      "name": "Logbucheintrag hinzufügen",
+      "description": "Ergänzt im Logbuch einer Notiz eine Zeile mit dem heutigen Datum und legt den Abschnitt bei Bedarf an. Für Wartung wie einen Batteriewechsel.",
+      "fields": {
+        "entity_id": {
+          "name": "Entität",
+          "description": "Die Entität, um deren Notiz es geht."
+        },
+        "device_id": {
+          "name": "Gerät",
+          "description": "Das Gerät, um dessen Notiz es geht."
+        },
+        "area_id": {
+          "name": "Bereich",
+          "description": "Der Bereich, um dessen Notiz es geht."
+        },
+        "path": {
+          "name": "Pfad",
+          "description": "Jede andere Notiz, relativ zum Vault."
+        },
+        "text": {
+          "name": "Text",
+          "description": "Was gemacht wurde, ohne Datum."
+        }
+      }
+    },
+    "read_file": {
+      "name": "Datei lesen",
+      "description": "Liefert den Inhalt einer Datei im Vault.",
+      "fields": {
+        "path": {
+          "name": "Pfad",
+          "description": "Relativ zum Vault, zum Beispiel `Projekte/Garten.md`."
+        },
+        "section": {
+          "name": "Abschnitt",
+          "description": "Nur diesen Abschnitt liefern: seine Überschrift oder der Pfad der Überschriften, etwa `Heizung > Einstellungen`. Der Hash gilt dann für den Abschnitt."
+        }
+      }
+    },
+    "write_file": {
+      "name": "Datei schreiben",
+      "description": "Legt eine Datei im Vault an oder überschreibt sie. Fehlende Ordner werden angelegt, eine überschriebene Datei liegt 30 Tage im Papierkorb des Vaults.",
+      "fields": {
+        "path": {
+          "name": "Pfad",
+          "description": "Relativ zum Vault, zum Beispiel `Projekte/Garten.md`."
+        },
+        "content": {
+          "name": "Inhalt",
+          "description": "Die ganze Datei samt Frontmatter."
+        },
+        "append": {
+          "name": "Anhängen",
+          "description": "Ans Ende anfügen, statt zu ersetzen."
+        },
+        "expected_hash": {
+          "name": "Erwarteter Hash",
+          "description": "Der `hash` vom Lesen. Hat sich die Notiz seitdem geändert, wird nichts geschrieben. Nötig, um eine Notiz mit Text zu ersetzen."
+        }
+      }
+    },
+    "delete_file": {
+      "name": "Datei löschen",
+      "description": "Verschiebt eine Datei oder einen Ordner in den Papierkorb des Vaults, wo sie 30 Tage bleiben. Eine erzeugte Notiz kommt beim nächsten Abgleich leer zurück.",
+      "fields": {
+        "path": {
+          "name": "Pfad",
+          "description": "Relativ zum Vault, zum Beispiel `Projekte/Garten.md`."
+        },
+        "expected_hash": {
+          "name": "Erwarteter Hash",
+          "description": "Der `hash` vom Lesen. Hat sich die Notiz seitdem geändert, wird nichts geschrieben. Nötig, um eine Notiz mit Text zu ersetzen."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Notes Vault ist nicht eingerichtet oder nicht geladen."
+    },
+    "no_target": {
+      "message": "Gib entity_id, device_id oder area_id an."
+    },
+    "unknown_entity": {
+      "message": "Es gibt keine Entität {target}."
+    },
+    "unknown_device": {
+      "message": "Es gibt kein Gerät {target}."
+    },
+    "unknown_area": {
+      "message": "Es gibt keinen Bereich {target}."
+    },
+    "invalid_path": {
+      "message": "{path} ist kein gültiger Pfad im Vault."
+    },
+    "file_not_found": {
+      "message": "{path} gibt es im Vault nicht."
+    },
+    "no_template": {
+      "message": "Keine Vorlage {name} passt hierzu."
+    },
+    "locked_folder": {
+      "message": "In {path} liegen die erzeugten Notizen, darum lässt es sich nicht löschen. Den Ort änderst du in den Optionen der Integration."
+    },
+    "hash_required": {
+      "message": "{target} enthält schon Text. Lies die Notiz zuerst und gib ihren Hash als expected_hash an, oder ändere nur einen Teil. Es wurde nichts geschrieben."
+    },
+    "note_changed": {
+      "message": "{target} hat sich geändert, seit du es gelesen hast. Lies es noch einmal, ändere den aktuellen Stand und nimm den neuen Hash. Es wurde nichts geschrieben."
+    },
+    "edit_failed": {
+      "message": "{error} Es wurde nichts geschrieben."
+    },
+    "looks_secret": {
+      "message": "Der Text enthält etwas, das nach {kind} aussieht. Schreib stattdessen auf, wo es liegt. Es wurde nichts geschrieben."
+    },
+    "image_download": {
+      "message": "Das Bild ließ sich nicht herunterladen: {error}."
+    },
+    "image_too_large": {
+      "message": "Das Bild ist zu groß. Die Grenze ist 25 MB."
+    },
+    "image_not_base64": {
+      "message": "Die Daten sind kein gültiges Base64."
+    },
+    "not_an_image": {
+      "message": "Dieses Bild lässt sich nicht anzeigen. Nimm PNG, JPEG, GIF, WebP oder AVIF."
+    }
+  }
+}

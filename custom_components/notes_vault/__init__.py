@@ -77,7 +77,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotesVaultConfigEntry) -
         hass,
         frontend_url_path=PANEL_URL,
         webcomponent_name="notes-vault-panel",
-        sidebar_title="Notes",
+        sidebar_title="Notizen" if hass.config.language.startswith("de") else "Notes",
         sidebar_icon="mdi:notebook-outline",
         module_url=script,
         require_admin=True,

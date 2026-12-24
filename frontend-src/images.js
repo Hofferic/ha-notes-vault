@@ -4,6 +4,7 @@
  * does, and any other file as `![[name.pdf|What it was called.pdf]]`.
  */
 
+import { t } from "./i18n.js";
 import { syntaxTree } from "@codemirror/language";
 import { RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, dropCursor } from "@codemirror/view";
@@ -84,7 +85,7 @@ export const loadPicture = (img, name, imageUrl, onResize) => {
   const missing = () => {
     const note = document.createElement("span");
     note.className = "cm-np-missing";
-    note.textContent = "Picture not found";
+    note.textContent = t("Picture not found");
     img.replaceWith(note);
     onResize?.();
   };
@@ -113,7 +114,7 @@ export class PictureWidget extends WidgetType {
     wrap.className = "cm-np-picture";
     wrap.npPicture = { view, name: this.name };
     const img = document.createElement("img");
-    img.alt = "Picture";
+    img.alt = t("Picture");
     img.draggable = false;
     const handle = document.createElement("span");
     handle.className = "cm-np-handle";
@@ -194,11 +195,11 @@ class Upload {
 
   get text() {
     const [first] = this.files;
-    const what = this.files.length > 1 ? `${this.files.length} files` : first.type.startsWith("image/") ? "picture" : fileLabel(first.name);
+    const what = this.files.length > 1 ? t("{count} files", { count: this.files.length }) : first.type.startsWith("image/") ? t("picture") : fileLabel(first.name);
     const total = this.files.reduce((sum, file) => sum + file.size, 0);
     const done = this.done.reduce((sum, bytes) => sum + bytes, 0);
     // All of it sent is not all of it stored.
-    return `Adding ${what}…${done && total ? ` ${Math.min(99, Math.floor((done / total) * 100))}%` : ""}`;
+    return `${t("Adding {what}…", { what })}${done && total ? ` ${Math.min(99, Math.floor((done / total) * 100))}%` : ""}`;
   }
 
   progress(index, bytes) {
@@ -216,7 +217,7 @@ class Upload {
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "cm-np-cancel";
-    cancel.textContent = "Cancel";
+    cancel.textContent = t("Cancel");
     cancel.addEventListener("mousedown", (ev) => ev.preventDefault());
     cancel.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -318,7 +319,7 @@ export const createPictures = ({ upload, attach, onError, getView }) => {
    */
   const add = (files, pos, inTable = false, asFiles = false) => {
     if (!files.length) {
-      onError?.("Folders can't be added. Add the files in it, or a zip of it.");
+      onError?.(t("Folders can't be added. Add the files in it, or a zip of it."));
       return null;
     }
     if (!upload || !attach) return null;
@@ -334,13 +335,13 @@ export const createPictures = ({ upload, attach, onError, getView }) => {
       running.delete(id);
       if (closed) return;
       const failed = results.find((result) => result.status === "rejected" && result.reason?.name !== "AbortError");
-      if (failed) onError?.(failed.reason?.message || "The file could not be added.");
+      if (failed) onError?.(failed.reason?.message || t("The file could not be added."));
       let at = null;
       view.state.field(waiting).between(0, view.state.doc.length, (from, _to, value) => {
         if (value.spec.id === id) at = from;
       });
       const stored = results.filter((r) => r.status === "fulfilled").map((r) => r.value);
-      if (at === null && stored.length) onError?.("Not added: the place for it in the note was deleted.");
+      if (at === null && stored.length) onError?.(t("Not added: the place for it in the note was deleted."));
       if (at === null || !stored.length) {
         view.dispatch({ effects: finish.of(id) });
         return;

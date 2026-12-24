@@ -4,6 +4,7 @@
  * note element's own click handling would pick up.
  */
 
+import { t } from "./i18n.js";
 import { redo, undo } from "@codemirror/commands";
 import * as commands from "./commands.js";
 
@@ -123,18 +124,18 @@ export function createToolbar({ parent, getView, refocus, onPick, onArrange, onM
   const tools = document.createElement("div");
   tools.className = "cm-np-tools";
   tools.setAttribute("role", "toolbar");
-  tools.setAttribute("aria-label", "Formatting");
+  tools.setAttribute("aria-label", t("Formatting"));
   const modes = document.createElement("div");
   modes.className = "cm-np-modes";
   modes.setAttribute("role", "group");
-  modes.setAttribute("aria-label", "Editor mode");
+  modes.setAttribute("aria-label", t("Editor mode"));
 
   // A press must not take focus from the text, or a phone's keyboard closes.
   // Only the mouse event: touch scrolling of the row is left alone.
   bar.addEventListener("mousedown", (ev) => ev.preventDefault());
 
   const buttons = BUTTONS.filter(([, , , command]) => command || onPick).map(([id, label, icon, command, key, toggle], i) => {
-    const el = button(label, key ? `${label} (${mac ? "Cmd" : "Ctrl"}+${key})` : label);
+    const el = button(t(label), key ? `${t(label)} (${mac ? "Cmd" : t("Ctrl")}+${key})` : t(label));
     el.dataset.format = id;
     el.tabIndex = i ? -1 : 0;
     if (toggle) el.setAttribute("aria-pressed", "false");
@@ -152,7 +153,7 @@ export function createToolbar({ parent, getView, refocus, onPick, onArrange, onM
   });
 
   const pictureButtons = PICTURE_BUTTONS.map(([action, label, icon]) => {
-    const el = button(label, label);
+    const el = button(t(label), t(label));
     el.dataset.picture = action;
     el.tabIndex = -1;
     el.hidden = true;
@@ -188,8 +189,8 @@ export function createToolbar({ parent, getView, refocus, onPick, onArrange, onM
   });
 
   const switches = MODES.map(([mode, label]) => {
-    const el = button(label, mode === "formatted" ? "Formatted view" : "Markdown source");
-    el.textContent = label;
+    const el = button(t(label), t(mode === "formatted" ? "Formatted view" : "Markdown source"));
+    el.textContent = t(label);
     el.dataset.mode = mode;
     el.addEventListener("click", () => onMode(mode));
     modes.append(el);

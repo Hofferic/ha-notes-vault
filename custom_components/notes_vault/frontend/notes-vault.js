@@ -34,6 +34,228 @@ await Promise.race([
   new Promise((resolve) => setTimeout(resolve, 10000)),
 ]);
 
+/* -- Language ---------------------------------------------------------------------- */
+
+/** What the UI says in other languages, by what it says in English. */
+const TEXTS = {
+  de: {
+    "{name} is larger than the connection to Home Assistant allows. Try it on your home network.": "{name} ist größer, als die Verbindung zu Home Assistant zulässt. Versuche es im Heimnetz.",
+    "A file is still being added to this note…": "Eine Datei wird noch zu dieser Notiz hinzugefügt …",
+    "Added to the logbook": "Ins Logbuch eingetragen",
+    "Added: ": "Hinzugefügt: ",
+    "As of {date}": "Stand {date}",
+    "At the top": "Am Anfang",
+    "Back": "Zurück",
+    "Blank": "Leer",
+    "Cancel": "Abbrechen",
+    "Changes since {time}:": "Änderungen seit {time}:",
+    "Combined with a change made elsewhere": "Mit einer Änderung von anderswo zusammengeführt",
+    "Copied": "Kopiert",
+    "Copy cell": "Zelle kopieren",
+    "Copy code": "Code kopieren",
+    "Could not open the editor: {error}": "Der Editor ließ sich nicht öffnen: {error}",
+    "Current version": "Aktuelle Version",
+    "Current version, from {time}": "Aktuelle Version vom {time}",
+    "Delete for good": "Endgültig löschen",
+    "Deleted": "Gelöscht",
+    "Discard changes": "Änderungen verwerfen",
+    "Download": "Herunterladen",
+    "Drawing the diagram…": "Diagramm wird gezeichnet …",
+    "Empty folder.": "Leerer Ordner.",
+    "Everything is in order.": "Alles in Ordnung.",
+    "File not found": "Datei nicht gefunden",
+    "Home Assistant writes the generated notes here. Change where they go in the integration's options.": "Hier legt Home Assistant die erzeugten Notizen ab. Den Ort änderst du in den Optionen der Integration.",
+    "Lines moved": "Zeilen verschoben",
+    "Linked mentions": "Verweise auf diese Notiz",
+    "Load the new version": "Neue Version laden",
+    "Log entry": "Logbucheintrag",
+    "Markdown. Link with [[light.kitchen]] or [[Device name]].": "Markdown. Verlinken mit [[light.kitchen]] oder [[Gerätename]].",
+    "Move to top level": "Auf die oberste Ebene verschieben",
+    "Moved to the top level": "Auf die oberste Ebene verschoben",
+    "Moved to {folder}": "Nach {folder} verschoben",
+    "Needs care": "Pflegebedarf",
+    "New folder": "Neuer Ordner",
+    "New folder here": "Neuer Ordner hier",
+    "New note": "Neue Notiz",
+    "New note here": "Neue Notiz hier",
+    "No notes match.": "Keine passenden Notizen.",
+    "No notes yet.": "Noch keine Notiz.",
+    "No versions of this note have been logged yet.": "Von dieser Notiz ist noch keine Version aufgezeichnet.",
+    "Not added: {error}": "Nicht hinzugefügt: {error}",
+    "Not deleted: {error}": "Nicht gelöscht: {error}",
+    "Not moved: {error}": "Nicht verschoben: {error}",
+    "Not restored: the note changed in the meantime. Close the history to see it as it is now.": "Nicht wiederhergestellt: Die Notiz wurde inzwischen geändert. Schließe den Verlauf, um den aktuellen Stand zu sehen.",
+    "Not restored: {error}": "Nicht wiederhergestellt: {error}",
+    "Note width: {width}": "Notizbreite: {width}",
+    "normal": "normal",
+    "wide": "breit",
+    "full": "volle Breite",
+    "Notes": "Notizen",
+    "Nothing has changed since the log was started.": "Seit Beginn der Aufzeichnung hat sich nichts geändert.",
+    "Only empty folders can be deleted here. Move or delete what's inside first.": "Hier lassen sich nur leere Ordner löschen. Verschiebe oder lösche zuerst den Inhalt.",
+    "Options for {name}": "Optionen für {name}",
+    "Pick a note, or create one.": "Wähle eine Notiz oder lege eine an.",
+    "Picture not found": "Bild nicht gefunden",
+    "Recently changed": "Zuletzt geändert",
+    "Removed: ": "Entfernt: ",
+    "Rename or move": "Umbenennen oder verschieben",
+    "Restored the version from {time}": "Version vom {time} wiederhergestellt",
+    "Saved": "Gespeichert",
+    "Saving…": "Speichert …",
+    "Search notes": "Notizen durchsuchen",
+    "Start writing. Type [[ to link a note, an entity, a device or an area.": "Schreib los. Mit [[ verlinkst du eine Notiz, eine Entität, ein Gerät oder einen Bereich.",
+    "Task": "Aufgabe",
+    "Template": "Vorlage",
+    "The file could not be downloaded: {error}": "Die Datei ließ sich nicht herunterladen: {error}",
+    "The tick was not saved: {error}": "Das Häkchen wurde nicht gespeichert: {error}",
+    "This diagram can't be drawn.": "Dieses Diagramm lässt sich nicht zeichnen.",
+    "This note changed elsewhere, so the tick was not saved. This is the latest version.": "Diese Notiz wurde anderswo geändert, darum wurde das Häkchen nicht gespeichert. Das ist der neueste Stand.",
+    "Top level": "Oberste Ebene",
+    "Unsaved": "Nicht gespeichert",
+    "Version from {time}": "Version vom {time}",
+    "What was done? The date is added.": "Was wurde gemacht? Das Datum wird ergänzt.",
+    "You have an unsaved draft of this note.": "Du hast einen ungespeicherten Entwurf dieser Notiz.",
+    "and {count} more": "und {count} weitere",
+    "{count} lines added": "{count} Zeilen hinzugefügt",
+    "{count} lines removed": "{count} Zeilen entfernt",
+    "{count} unchanged lines": "{count} unveränderte Zeilen",
+    "1 note": "1 Notiz",
+    "{count} notes": "{count} Notizen",
+    "1 folder": "1 Ordner",
+    "{count} folders": "{count} Ordner",
+    "Name": "Name",
+    "Folder": "Ordner",
+    "Add": "Hinzufügen",
+    "Add log entry": "Logbucheintrag",
+    "Add note": "Notiz anlegen",
+    "All versions": "Alle Versionen",
+    "Close history": "Verlauf schließen",
+    "Delete": "Löschen",
+    "Done": "Fertig",
+    "Edit": "Bearbeiten",
+    "History": "Verlauf",
+    "Restore this version": "Diese Version wiederherstellen",
+    "Save": "Speichern",
+    "Show all": "Alles anzeigen",
+    "Show changes": "Änderungen zeigen",
+    "Show whole note": "Ganze Notiz zeigen",
+    "Use these": "So übernehmen",
+    "Resume": "Fortsetzen",
+    "Discard": "Verwerfen",
+    "Discard for good": "Endgültig verwerfen",
+    "Create": "Anlegen",
+    "Show entity": "Entität anzeigen",
+    "Go to device": "Zum Gerät",
+    "Go to area": "Zum Bereich",
+    "Go to integration": "Zur Integration",
+    "Rename or move folder": "Ordner umbenennen oder verschieben",
+    "Rename or move note": "Notiz umbenennen oder verschieben",
+    "Yours": "Deine Fassung",
+    "Changed elsewhere": "Anderswo geändert",
+    "Keep both": "Beides behalten",
+    "Your text has changed since. Please choose again.": "Dein Text hat sich seitdem geändert. Bitte wähle noch einmal.",
+    "This note changed elsewhere while you were editing it, in the same place. Nothing is overwritten until you choose.": "Diese Notiz wurde anderswo an derselben Stelle geändert, während du sie bearbeitet hast. Nichts wird überschrieben, bis du dich entscheidest.",
+    "New": "Neu",
+    "Renamed": "Umbenannt",
+    "Not checked for a long time": "Lange nicht geprüft",
+    "Links that lead nowhere": "Links ins Leere",
+    "No longer in Home Assistant": "Nicht mehr in Home Assistant",
+    "Nothing written yet": "Noch nichts geschrieben",
+    "Home Assistant UI": "HA-Oberfläche",
+    "Assistant": "KI-Assistent",
+    "Action": "Aktion",
+    "Obsidian or WebDAV": "Obsidian oder WebDAV",
+    "This browser can't read that photo.": "Dieser Browser kann das Foto nicht lesen.",
+    "The photo could not be read.": "Das Foto ließ sich nicht lesen.",
+    "The picture could not be added.": "Das Bild ließ sich nicht hinzufügen.",
+    "This file is no longer on the server.": "Diese Datei liegt nicht mehr auf dem Server.",
+    "a file is still being added to a note. Try again when it's done.": "Eine Datei wird noch zu einer Notiz hinzugefügt. Versuche es danach noch einmal.",
+    "There's nothing in it yet.": "Es ist noch leer.",
+    "Unsaved note kept. Open it again to continue.": "Ungespeicherte Notiz behalten. Öffne sie wieder, um weiterzuschreiben.",
+    "There are changes that aren't saved. Open the note to sort them out first.": "Es gibt ungespeicherte Änderungen. Öffne zuerst die Notiz und kläre sie.",
+    "Not moved: there are changes that aren't saved. Open the note to sort them out first.": "Nicht verschoben: Es gibt ungespeicherte Änderungen. Öffne zuerst die Notiz und kläre sie.",
+    "{name} is too large. The limit is 1 GB.": "{name} ist zu groß. Die Grenze ist 1 GB.",
+    "{name} could not be added.": "{name} ließ sich nicht hinzufügen.",
+    "{name} could not be added. The connection was lost, or the file can't be read.": "{name} ließ sich nicht hinzufügen. Die Verbindung ist abgebrochen oder die Datei ist nicht lesbar.",
+    "Notes Vault is not loaded": "Notes Vault ist nicht geladen",
+    "This folder holds the generated notes. Change where they go in the integration's options instead.": "In diesem Ordner liegen die erzeugten Notizen. Den Ort änderst du in den Optionen der Integration.",
+    "This note changed while you were editing it. Copy your text, cancel to see the new version, then add your changes back.": "Diese Notiz wurde geändert, während du sie bearbeitet hast.",
+    "A folder or note with that name already exists": "Ein Ordner oder eine Notiz mit diesem Namen existiert schon",
+    "The log of changes is turned off": "Der Verlauf ist ausgeschaltet",
+    "Note": "Notiz",
+    "Info": "Info",
+    "Tip": "Tipp",
+    "Success": "Erfolg",
+    "Question": "Frage",
+    "Warning": "Warnung",
+    "Danger": "Gefahr",
+    "Failure": "Fehler",
+    "Bug": "Bug",
+    "To do": "Zu erledigen",
+    "Example": "Beispiel",
+    "Summary": "Zusammenfassung",
+    "Quote": "Zitat",
+    "Ctrl": "Strg",
+    "Undo": "Rückgängig",
+    "Redo": "Wiederholen",
+    "Heading": "Überschrift",
+    "Bold": "Fett",
+    "Italic": "Kursiv",
+    "Strikethrough": "Durchgestrichen",
+    "Inline code": "Code im Text",
+    "Bullet list": "Aufzählung",
+    "Numbered list": "Nummerierte Liste",
+    "Task list": "Aufgabenliste",
+    "Callout": "Hinweiskasten",
+    "Code block": "Codeblock",
+    "Link": "Link",
+    "Link a note": "Notiz verlinken",
+    "Picture": "Bild",
+    "Attach file": "Datei anhängen",
+    "Table": "Tabelle",
+    "Diagram": "Diagramm",
+    "Divider": "Trennlinie",
+    "Small": "Klein",
+    "Medium": "Mittel",
+    "Full size": "Volle Größe",
+    "Move picture up": "Bild nach oben",
+    "Move picture down": "Bild nach unten",
+    "Delete picture": "Bild löschen",
+    "Formatted": "Formatiert",
+    "Markdown": "Markdown",
+    "Formatting": "Formatierung",
+    "Editor mode": "Editormodus",
+    "Formatted view": "Formatierte Ansicht",
+    "Markdown source": "Markdown-Quelltext",
+    "Add row": "Zeile hinzufügen",
+    "Add column": "Spalte hinzufügen",
+    "Delete row": "Zeile löschen",
+    "Delete column": "Spalte löschen",
+    "Delete table": "Tabelle löschen",
+    "Kind of callout": "Art des Hinweiskastens",
+    "Change the kind of callout": "Art des Hinweiskastens ändern",
+    "Click to edit the diagram": "Klicken, um das Diagramm zu bearbeiten",
+    "Task done": "Aufgabe erledigt",
+    "Folders can't be added. Add the files in it, or a zip of it.": "Ordner lassen sich nicht hinzufügen. Füge die Dateien darin oder ein ZIP hinzu.",
+    "The file could not be added.": "Die Datei ließ sich nicht hinzufügen.",
+    "Not added: the place for it in the note was deleted.": "Nicht hinzugefügt: Die Stelle in der Notiz wurde gelöscht.",
+    "{count} files": "{count} Dateien",
+    "picture": "Bild",
+    "Adding {what}…": "{what} wird hinzugefügt …",
+  },
+};
+
+/** Say something in the user's language, with `{name}` filled in. English if there's no other. */
+const t = (text, values = {}) => {
+  const hass = document.querySelector("home-assistant")?.hass;
+  const language = hass?.locale?.language || document.documentElement.lang || "en";
+  const said = TEXTS[language.split("-")[0]]?.[text] ?? text;
+  return said.replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match);
+};
+
+/** What went wrong, for the user. The server's own messages are known here too. */
+const said = (err) => t(err?.message || String(err));
+
 const getHass = () => document.querySelector("home-assistant")?.hass;
 
 let infoPromise;
@@ -111,7 +333,9 @@ const listNotes = (hass) => {
 /** How long the panel waits after the last keystroke before saving. */
 const AUTOSAVE_MS = 1000;
 const CONFLICT =
-  "This note changed while you were editing it. Copy anything you want to keep, then load the new version.";
+  "This note changed elsewhere while you were editing it, in the same place. Nothing is overwritten until you choose.";
+
+const trimLines = (text) => text.replace(/\r\n/g, "\n").replace(/^\n+|\n+$/g, "");
 
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -256,11 +480,11 @@ const fileHref = (name, label) => `${FILE_LINK}${name}/${encodeURIComponent(labe
 /** Make a link the box a file is shown as. The size is no text, so it isn't copied. */
 const drawFile = (hass, link) => {
   link.classList.add("nv-file");
-  link.title = "Download";
+  link.title = t("Download");
   link.draggable = false;
   fileSize(hass, link.getAttribute("href").slice(FILE_LINK.length).split("/")[0]).then(
     (size) => {
-      link.dataset.size = size === null ? "File not found" : formatSize(size);
+      link.dataset.size = size === null ? t("File not found") : formatSize(size);
       link.classList.toggle("nv-gone", size === null);
     },
     () => {},
@@ -287,13 +511,13 @@ const downloadFile = async (hass, name, label) => {
     link.click();
     link.remove();
   } catch (err) {
-    toast(`The file could not be downloaded: ${err.message || err}`);
+    toast(t("The file could not be downloaded: {error}", { error: said(err) }));
   }
 };
 
 /** Not with fetch, which can't tell how much of a file has been sent. */
 const uploadFile = async (hass, file, { signal, onProgress }) => {
-  if (file.size > LARGEST_FILE) throw new Error(`${file.name} is too large. The limit is 1 GB.`);
+  if (file.size > LARGEST_FILE) throw new Error(t("{name} is too large. The limit is 1 GB.", { name: file.name }));
   uploads += 1;
   try {
     const { auth } = hass;
@@ -308,10 +532,10 @@ const uploadFile = async (hass, file, { signal, onProgress }) => {
       request.addEventListener("load", () => {
         if (request.status === 200 && request.response?.name) resolve(request.response);
         // A proxy in front of Home Assistant often has a lower limit of its own.
-        else if (request.status === 413 && !request.response?.message) reject(new Error(`${file.name} is larger than the connection to Home Assistant allows. Try it on your home network.`));
-        else reject(new Error(request.response?.message || `${file.name} could not be added.`));
+        else if (request.status === 413 && !request.response?.message) reject(new Error(t("{name} is larger than the connection to Home Assistant allows. Try it on your home network.", { name: file.name })));
+        else reject(new Error(request.response?.message || t("{name} could not be added.", { name: file.name })));
       });
-      request.addEventListener("error", () => reject(new Error(`${file.name} could not be added. The connection was lost, or the file can't be read.`)));
+      request.addEventListener("error", () => reject(new Error(t("{name} could not be added. The connection was lost, or the file can't be read.", { name: file.name }))));
       request.addEventListener("abort", () => reject(new DOMException("Stopped", "AbortError")));
       signal.addEventListener("abort", () => request.abort());
       request.send(file);
@@ -563,13 +787,15 @@ const CALLOUTS = [
 ];
 
 const CALLOUT_LOOKS = {
-  types: CALLOUTS.map(([type, name]) => [type, name]),
+  get types() {
+    return CALLOUTS.map(([type, name]) => [type, t(name)]);
+  },
   /** An unknown type looks like a note, under its own name. */
   of(written) {
     const wanted = written.split("|")[0].trim().toLowerCase();
     const found = CALLOUTS.find(([type, , , , others]) => type === wanted || others.includes(wanted));
     const [type, name, colour, icon] = found || CALLOUTS[0];
-    return { type, colour, icon, name: wanted === type ? name : wanted.charAt(0).toUpperCase() + wanted.slice(1) };
+    return { type, colour, icon, name: wanted === type ? t(name) : wanted.charAt(0).toUpperCase() + wanted.slice(1) };
   },
 };
 
@@ -709,7 +935,7 @@ const drawDiagram = async (el, source, code) => {
     showDrawing(el, drawn);
     return;
   }
-  if (!el.childElementCount) el.textContent = "Drawing the diagram…";
+  if (!el.childElementCount) el.textContent = t("Drawing the diagram…");
   try {
     if (!source.trim()) throw new Error("There's nothing in it yet.");
     const result = await renderDiagram(source, font);
@@ -721,7 +947,7 @@ const drawDiagram = async (el, source, code) => {
     if (el._source !== source) return;
     const error = document.createElement("div");
     error.className = "nv-diagram-error";
-    error.textContent = `This diagram can't be drawn.\n${err.message || err}`;
+    error.textContent = `${t("This diagram can't be drawn.")}\n${said(err)}`;
     const old = el.querySelector(":scope > svg");
     el.replaceChildren(...[old, error, code].filter(Boolean));
   }
@@ -748,7 +974,7 @@ const dirty = (session) => !!session && session.draft !== session.base;
 const toast = (message) =>
   document
     .querySelector("home-assistant")
-    ?.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }));
+    ?.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: t(message) }, bubbles: true, composed: true }));
 
 const keepDraft = (session) => {
   if (!dirty(session)) return;
@@ -956,8 +1182,8 @@ const copyButton = (label, getText, announce) => {
     if (!(await copyText(getText(), button))) return;
     button.classList.add("done");
     button.innerHTML = icon(MDI_CHECK);
-    button.title = "Copied";
-    announce("Copied");
+    button.title = t("Copied");
+    announce(t("Copied"));
     clearTimeout(button._reset);
     button._reset = setTimeout(() => {
       button.classList.remove("done");
@@ -980,7 +1206,7 @@ const decorateMarkdown = (root, { hass, source, missing, onTick, announce }) => 
     img.dataset.np = "";
     const missing = () => {
       const note = document.createElement("em");
-      note.textContent = "Picture not found";
+      note.textContent = t("Picture not found");
       img.replaceWith(note);
     };
     if (img.complete && !img.naturalWidth) missing();
@@ -1008,12 +1234,12 @@ const decorateMarkdown = (root, { hass, source, missing, onTick, announce }) => 
     wrap.className = "nv-code";
     pre.replaceWith(wrap);
     const code = () => (pre.querySelector("code") || pre).textContent.replace(/\n$/, "");
-    wrap.append(pre, copyButton("Copy code", code, announce));
+    wrap.append(pre, copyButton(t("Copy code"), code, announce));
   }
   for (const cell of content.querySelectorAll("td, th")) {
     if (cell.querySelector(":scope > .nv-copy") || !cell.textContent.trim() || cell.closest('table[role="presentation"]')) continue;
     cell.classList.add("nv-cell");
-    cell.appendChild(copyButton("Copy cell", () => cell.textContent.trim(), announce));
+    cell.appendChild(copyButton(t("Copy cell"), () => cell.textContent.trim(), announce));
   }
   for (const link of content.querySelectorAll("a[href]")) {
     const href = link.getAttribute("href");
@@ -1033,7 +1259,7 @@ const decorateMarkdown = (root, { hass, source, missing, onTick, announce }) => 
     if (box.dataset.nv) continue;
     box.dataset.nv = "1";
     box.disabled = false;
-    box.setAttribute("aria-label", box.parentElement.textContent.trim().slice(0, 80) || "Task");
+    box.setAttribute("aria-label", box.parentElement.textContent.trim().slice(0, 80) || t("Task"));
     box.addEventListener("click", (ev) => ev.stopPropagation());
     box.addEventListener("change", () => onTick(boxes().indexOf(box), box.checked));
   }
@@ -1108,7 +1334,7 @@ const CONTEXT = 2;
 const changesHtml = (before, after) => {
   const steps = compare(before.split("\n"), after.split("\n"));
   const line = (kind, html) => {
-    const [sign, said] = { same: ["", ""], removed: ["−", "Removed: "], added: ["+", "Added: "] }[kind];
+    const [sign, said] = { same: ["", ""], removed: ["−", t("Removed: ")], added: ["+", t("Added: ")] }[kind];
     return `<div class="line ${kind}"><span class="sign" aria-hidden="true">${sign}</span><span class="line-text">${said ? `<span class="said">${said}</span>` : ""}${html}</span></div>`;
   };
   let html = "";
@@ -1123,7 +1349,7 @@ const changesHtml = (before, after) => {
       for (let k = i; k < end; k += 1) {
         // One line takes no more room than saying that it's left out.
         if (k === from && to - from > 1) {
-          html += `<div class="skipped">${to - from} unchanged lines</div>`;
+          html += `<div class="skipped">${t("{count} unchanged lines", { count: to - from })}</div>`;
           k = to;
           if (k >= end) break;
         }
@@ -1186,6 +1412,20 @@ const STYLE = `
     display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px;
     font-family: var(--ha-font-family-body, inherit); font-size: var(--ha-font-size-m, 14px); letter-spacing: normal;
   }
+  .log-entry { display: flex; gap: 8px; align-items: center; }
+  .log-entry input {
+    flex: 1; min-width: 0; font: inherit; color: inherit; background: transparent; padding: 8px;
+    border: 1px solid var(--divider-color); border-radius: var(--ha-border-radius-md, 8px);
+  }
+  .conflicts { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+  .conflicts fieldset {
+    width: 100%; box-sizing: border-box; min-width: 0; margin: 0; padding: 8px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+    border: 1px solid var(--divider-color); border-radius: var(--ha-border-radius-md, 8px);
+  }
+  .conflicts legend { font-weight: var(--ha-font-weight-medium, 500); }
+  .pick { cursor: pointer; }
+  .pick pre { margin: 4px 0 0 24px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--ha-font-family-code, monospace); font-size: var(--ha-font-size-s, 12px); }
   .live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   [hidden] { display: none !important; }
   /* A long note is cut short in a card; the whole of it opens in a dialog. */
@@ -1268,7 +1508,9 @@ const formatTime = (hass, iso) => {
   return new Date(iso).toLocaleString(format === "system" ? undefined : language, options);
 };
 
-const lines = (n) => `${n} ${n === 1 ? "line" : "lines"}`;
+/** Who or what made a change, as the log says it. */
+const SOURCES = { ui: "Home Assistant UI", mcp: "Assistant", service: "Action", webdav: "Obsidian or WebDAV", home_assistant: "Home Assistant" };
+const sources = (by) => (by || []).map((source) => t(SOURCES[source] || source)).join(", ");
 
 const NOTE_FIELD = { name: "note", selector: { text: { multiline: true } } };
 const BLANK = "__blank__";
@@ -1312,6 +1554,14 @@ class NotesVaultNote extends HTMLElement {
       true,
     );
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
+    this.shadowRoot.addEventListener("change", (ev) => ev.target.dataset?.pick && this._pick(ev.target));
+    this.shadowRoot.addEventListener("keydown", (ev) => {
+      if (!ev.target.closest?.(".log-entry")) return;
+      // Home Assistant's shortcuts and dialogs listen further out.
+      ev.stopPropagation();
+      if (ev.key === "Enter") this._addEntry();
+      else if (ev.key === "Escape") this._log();
+    });
     // Where a press started, to tell a click from the end of a text selection.
     this.shadowRoot.addEventListener("pointerdown", (ev) => (this._press = [ev.clientX, ev.clientY]), true);
   }
@@ -1464,7 +1714,7 @@ class NotesVaultNote extends HTMLElement {
       }
     } catch (err) {
       if (target !== this._target || this._state.session) return;
-      this._state = { error: err.message || String(err) };
+      this._state = { error: said(err) };
     }
     this._render();
   }
@@ -1524,6 +1774,7 @@ class NotesVaultNote extends HTMLElement {
     // meanwhile by an assistant, Obsidian or another tab.
     const mtime = session.exists ? (session.mtime ?? null) : null;
     const message = { type: "notes_vault/set", note, mtime, hash: session.hash, ...session.target };
+    if (session.exists) message.base = session.base;
     // The first save of an edit session keeps a copy of what it overwrites.
     if (!session.versionKept) message.keep_version = true;
     const hass = this.hass;
@@ -1532,12 +1783,26 @@ class NotesVaultNote extends HTMLElement {
       try {
         const result = await hass.callWS(message);
         const created = !session.exists;
-        Object.assign(session, { base: note, mtime: result.mtime, hash: result.hash, exists: result.exists ?? true, versionKept: true, error: undefined });
+        // The note had changed elsewhere, and the server kept both changes.
+        const merged = !!result.note && trimLines(result.note) !== trimLines(note);
+        Object.assign(session, { mtime: result.mtime, exists: result.exists ?? true, versionKept: true, error: undefined, conflict: null });
+        if (merged && session.draft !== note) {
+          // More was typed meanwhile. With the old hash the next save merges again,
+          // from the text that was sent.
+          session.base = note;
+        } else {
+          Object.assign(session, { base: merged ? result.note : note, hash: result.hash });
+          if (merged) {
+            session.draft = result.note;
+            if (session === this._state.session) this._editor?.setValue(result.note);
+            toast(t("Combined with a change made elsewhere"));
+          }
+        }
         this._saved(session, result, created);
         return result;
       } catch (err) {
-        session.conflict = err.code === "changed";
-        session.error = session.conflict ? CONFLICT : err.message || String(err);
+        session.conflict = err.code === "changed" ? await this._compare(session) : null;
+        session.error = session.conflict ? t(CONFLICT) : said(err);
         if (session === this._state.session) this._render();
         return null;
       } finally {
@@ -1550,6 +1815,108 @@ class NotesVaultNote extends HTMLElement {
     });
     this._setStatus();
     return session.saving;
+  }
+
+  /** What an edit and a change made elsewhere disagree about. */
+  async _compare(session) {
+    const draft = session.draft;
+    try {
+      const found = await this.hass.callWS({ type: "notes_vault/merge", base: session.base ?? "", note: draft, ...session.target });
+      return { ...found, draft, picks: {} };
+    } catch (err) {
+      return { chunks: [], draft, picks: {} };
+    }
+  }
+
+  /** The places both changed, each with a choice. */
+  _conflictBody(conflict) {
+    const places = conflict.chunks.map((chunk, i) => ({ ...chunk, i })).filter((chunk) => "mine" in chunk);
+    if (!places.length) return "";
+    const pick = (i, which, label, text) => `
+      <label class="pick">
+        <span><input type="radio" name="pick-${i}" data-pick="${i}" value="${which}"${conflict.picks[i] === which ? " checked" : ""}> ${escapeHtml(t(label))}</span>
+        ${text === undefined ? "" : `<pre>${escapeHtml(text) || `<em>${t("Deleted")}</em>`}</pre>`}
+      </label>`;
+    return `<div class="conflicts">${places
+      .map(
+        ({ i, mine, theirs }) => `
+        <fieldset>
+          <legend>${escapeHtml(this._placeName(conflict.chunks, i))}</legend>
+          ${pick(i, "mine", "Yours", mine)}${pick(i, "theirs", "Changed elsewhere", theirs)}${mine && theirs ? pick(i, "both", "Keep both") : ""}
+        </fieldset>`,
+      )
+      .join("")}
+      ${this._button("resolve", "Use these", { appearance: "filled", disabled: places.some(({ i }) => !conflict.picks[i]) })}
+    </div>`;
+  }
+
+  /** The heading above a place, to say where in the note it is. */
+  _placeName(chunks, at) {
+    const above = chunks.slice(0, at).map((chunk) => chunk.text ?? chunk.theirs).join("\n").split("\n");
+    const heading = above.reverse().find((line) => /^#{1,6}\s+\S/.test(line));
+    return heading ? heading.replace(/^#+\s+/, "") : t("At the top");
+  }
+
+  /** Take the choices, and save them over the version they were made for. */
+  async _resolve() {
+    const session = this._state.session;
+    let conflict = session?.conflict;
+    if (!conflict) return;
+    if (session.draft !== conflict.draft) {
+      // Typing went on below the choices, which don't know about that.
+      session.conflict = await this._compare(session);
+      if (session !== this._state.session) return;
+      conflict = session.conflict;
+    }
+    if (!conflict.chunks.length || conflict.chunks.some((chunk, i) => "mine" in chunk && !conflict.picks[i])) {
+      this._render();
+      toast("Your text has changed since. Please choose again.");
+      return;
+    }
+    const picked = ({ text, mine, theirs }, i) => (text !== undefined ? text : { mine, theirs, both: `${mine}\n${theirs}` }[conflict.picks[i]]);
+    const text = conflict.chunks
+      .map((chunk, i) => [picked(chunk, i), chunk.text !== undefined])
+      .filter(([part, settled]) => part || settled)
+      .map(([part]) => part)
+      .join("\n");
+    Object.assign(session, { draft: text, base: conflict.note, hash: conflict.hash, mtime: conflict.mtime, exists: conflict.exists, conflict: null, error: undefined });
+    this._editor?.setValue(text);
+    this._render();
+    if (this._autosaves) await this._flush(session);
+  }
+
+  _pick(input) {
+    const conflict = this._state.session?.conflict;
+    if (!conflict) return;
+    conflict.picks[input.dataset.pick] = input.value;
+    const left = conflict.chunks.some((chunk, i) => "mine" in chunk && !conflict.picks[i]);
+    this.shadowRoot.querySelector('[data-action="resolve"]')?.toggleAttribute("disabled", left);
+  }
+
+  /** The button for a line in the logbook: a field for it, below the note. */
+  _log() {
+    this._state.logging = !this._state.logging;
+    this._render();
+    // A panel that was only just drawn doesn't show what's in it yet, and what can't
+    // be seen can't have the focus.
+    setTimeout(() => this.shadowRoot.querySelector(".log-entry input")?.focus(), 60);
+  }
+
+  async _addEntry() {
+    const state = this._state;
+    const input = this.shadowRoot.querySelector(".log-entry input");
+    const text = input?.value.trim();
+    if (!text || input.disabled) return;
+    input.disabled = true;
+    try {
+      await this.hass.callWS({ type: "notes_vault/log", text, ...this._target });
+    } catch (err) {
+      input.disabled = false;
+      toast(t("Not added: {error}", { error: said(err) }));
+      return;
+    }
+    toast(t("Added to the logbook"));
+    if (state === this._state) this._load();
   }
 
   _saved(session, result, created) {
@@ -1619,7 +1986,7 @@ class NotesVaultNote extends HTMLElement {
         result = await this.hass.callWS({ type: "notes_vault/get", ...session.target });
       } while (this._state === state && state.session === session && dirty(session));
     } catch (err) {
-      session.error = err.message || String(err);
+      session.error = said(err);
       result = null;
     }
     if (this._state !== state || state.session !== session) return;
@@ -1641,7 +2008,7 @@ class NotesVaultNote extends HTMLElement {
       // top, with this button out of sight below.
       const button = this.shadowRoot.querySelector('[data-action="delete"]');
       if (button) {
-        button.textContent = "Delete for good";
+        button.textContent = t("Delete for good");
         button.setAttribute("appearance", "filled");
       }
       return;
@@ -1659,8 +2026,8 @@ class NotesVaultNote extends HTMLElement {
       this._fire("notes-vault-changed", { path, deleted: true });
     } catch (err) {
       Object.assign(state, { deleting: false, confirmDelete: false });
-      if (session) session.error = err.message || String(err);
-      else state.notice = `Not deleted: ${err.message || err}`;
+      if (session) session.error = said(err);
+      else state.notice = t("Not deleted: {error}", { error: said(err) });
       this._render();
     }
   }
@@ -1679,7 +2046,7 @@ class NotesVaultNote extends HTMLElement {
       else await this._begin({ focus: true });
     } catch (err) {
       if (target !== this._target) return;
-      this._state.notice = `Could not open the editor: ${err.message || err}`;
+      this._state.notice = t("Could not open the editor: {error}", { error: said(err) });
       this._render();
     } finally {
       if (this._starting === target) this._starting = null;
@@ -1782,8 +2149,8 @@ class NotesVaultNote extends HTMLElement {
         job.failed = true;
         problem =
           err.code === "changed"
-            ? "This note changed elsewhere, so the tick was not saved. This is the latest version."
-            : `The tick was not saved: ${err.message || err}`;
+            ? t("This note changed elsewhere, so the tick was not saved. This is the latest version.")
+            : t("The tick was not saved: {error}", { error: said(err) });
       }
       job.pending -= 1;
       pendingSaves -= 1;
@@ -1833,7 +2200,8 @@ class NotesVaultNote extends HTMLElement {
             listNotes: () => this._noteOptions(),
             // An editor kept for its uploads no longer speaks for this element.
             onChange: (text) => host === this._editorHost && this._changed(text),
-            hint: "Start writing. Type [[ to link a note, an entity, a device or an area.",
+            translate: t,
+            hint: t("Start writing. Type [[ to link a note, an entity, a device or an area."),
             mode: readMode(),
             onModeChange: saveMode,
             uploadImage: this.hass.fetchWithAuth ? (file, options) => uploadPicture(this.hass, file, options) : undefined,
@@ -1882,7 +2250,7 @@ class NotesVaultNote extends HTMLElement {
     if (state.confirmCancel) {
       state.confirmCancel = false;
       const cancel = this.shadowRoot.querySelector('[data-action="cancel"]');
-      if (cancel) cancel.textContent = "Cancel";
+      if (cancel) cancel.textContent = t("Cancel");
     }
     if (!this._autosaves || session.conflict || state.deleting) return;
     this._setStatus();
@@ -1900,9 +2268,9 @@ class NotesVaultNote extends HTMLElement {
   _statusText() {
     const session = this._state.session;
     if (!session) return "";
-    if (session.saving) return "Saving…";
-    if (dirty(session)) return "Unsaved";
-    return session.exists ? "Saved" : "";
+    if (session.saving) return t("Saving…");
+    if (dirty(session)) return t("Unsaved");
+    return session.exists ? t("Saved") : "";
   }
 
   /** Save and stop editing, before the file moves. False if something can't be saved. */
@@ -1993,7 +2361,7 @@ class NotesVaultNote extends HTMLElement {
     if (dirty(state.session) && !state.confirmCancel) {
       state.confirmCancel = true;
       const cancel = this.shadowRoot.querySelector('[data-action="cancel"]');
-      if (cancel) cancel.textContent = "Discard changes";
+      if (cancel) cancel.textContent = t("Discard changes");
       return;
     }
     this._destroyEditor();
@@ -2029,7 +2397,7 @@ class NotesVaultNote extends HTMLElement {
       Object.assign(past, result, { loading: false });
     } catch (err) {
       if (this._state.past !== past) return;
-      Object.assign(past, { loading: false, error: err.message || String(err) });
+      Object.assign(past, { loading: false, error: said(err) });
     }
     this._render();
   }
@@ -2091,14 +2459,14 @@ class NotesVaultNote extends HTMLElement {
     } catch (err) {
       Object.assign(past, {
         restoring: false,
-        error: err.code === "changed" ? "Not restored: the note changed in the meantime. Close the history to see it as it is now." : `Not restored: ${err.message || err}`,
+        error: err.code === "changed" ? t("Not restored: the note changed in the meantime. Close the history to see it as it is now.") : t("Not restored: {error}", { error: said(err) }),
       });
       if (this._state === state) this._render();
       return;
     } finally {
       pendingSaves -= 1;
     }
-    toast(`Restored the version from ${formatTime(this.hass, past.time)}`);
+    toast(t("Restored the version from {time}", { time: formatTime(this.hass, past.time) }));
     if (this._state === state) this._load();
   }
 
@@ -2111,19 +2479,19 @@ class NotesVaultNote extends HTMLElement {
       let text = "";
       if (past.loading) text = `<ha-spinner size="small"></ha-spinner>`;
       else if (past.note !== undefined) text = past.whole ? `<ha-markdown breaks></ha-markdown>` : changesHtml(past.before, past.note);
-      const compared = past.whole ? "" : `. Changes since ${escapeHtml(formatTime(this.hass, past.older.time))}:`;
-      return `<div class="version">${past.shown.current ? `Current version, from ${time}` : `Version from ${time}`}${compared}</div>${error}${text}`;
+      const compared = past.whole ? "" : `. ${t("Changes since {time}:", { time: escapeHtml(formatTime(this.hass, past.older.time)) })}`;
+      return `<div class="version">${past.shown.current ? t("Current version, from {time}", { time }) : t("Version from {time}", { time })}${compared}</div>${error}${text}`;
     }
     if (past.loading) return `<ha-spinner size="small"></ha-spinner>`;
     if (error) return error;
-    if (!past.versions.length) return `<span class="empty">No versions of this note have been logged yet.</span>`;
-    const rows = past.versions.map(({ id, time, added, removed, current }) => {
-      const changes = [added && `${lines(added)} added`, removed && `${lines(removed)} removed`].filter(Boolean).join(", ") || "Lines moved";
+    if (!past.versions.length) return `<span class="empty">${t("No versions of this note have been logged yet.")}</span>`;
+    const rows = past.versions.map(({ id, time, added, removed, current, by }) => {
+      const changes = [added && t("{count} lines added", { count: added }), removed && t("{count} lines removed", { count: removed })].filter(Boolean).join(", ") || t("Lines moved");
       return row({
         attrs: `data-version="${escapeHtml(id)}"`,
         icon: "mdi:history",
         label: escapeHtml(formatTime(this.hass, time)),
-        sub: current ? `Current version · ${changes}` : changes,
+        sub: escapeHtml([current && t("Current version"), changes, sources(by)].filter(Boolean).join(" · ")),
       });
     });
     return `<div class="rows versions">${rows.join("")}</div>`;
@@ -2197,15 +2565,16 @@ class NotesVaultNote extends HTMLElement {
     const s = this._state;
     if (!s.session || !s.templates?.length || dirty(s.session)) return "";
     if (!customElements.get("ha-dropdown")) return "";
+    const blank = t("Blank");
     const items = [...s.templates, BLANK]
       .map(
         (t) =>
           // A tick on the current one only: a checkbox on every item reads as
           // "pick several".
-          `<ha-dropdown-item value="${escapeHtml(t)}"><ha-svg-icon slot="icon" ${t === s.templateName ? `path="${MDI_CHECK}"` : ""}></ha-svg-icon>${escapeHtml(t === BLANK ? "Blank" : t)}</ha-dropdown-item>`,
+          `<ha-dropdown-item value="${escapeHtml(t)}"><ha-svg-icon slot="icon" ${t === s.templateName ? `path="${MDI_CHECK}"` : ""}></ha-svg-icon>${escapeHtml(t === BLANK ? blank : t)}</ha-dropdown-item>`,
       )
       .join("");
-    return `<ha-dropdown class="template-menu" placement="top-start"><ha-button slot="trigger" size="s" appearance="plain" with-caret>Template</ha-button>${items}</ha-dropdown>`;
+    return `<ha-dropdown class="template-menu" placement="top-start"><ha-button slot="trigger" size="s" appearance="plain" with-caret>${t("Template")}</ha-button>${items}</ha-dropdown>`;
   }
 
   /** Cut a long note short, and offer the rest, once it has rendered and been measured. */
@@ -2234,7 +2603,7 @@ class NotesVaultNote extends HTMLElement {
       return;
     }
     const dialog = document.createElement("ha-adaptive-dialog");
-    dialog.headerTitle = this._state.frontmatter?.name || this.getAttribute("heading") || "Notes";
+    dialog.headerTitle = this._state.frontmatter?.name || this.getAttribute("heading") || t("Notes");
     const note = document.createElement("notes-vault-note");
     note.setAttribute("variant", "dialog");
     dialog.appendChild(note);
@@ -2271,7 +2640,7 @@ class NotesVaultNote extends HTMLElement {
   }
 
   _button(action, label, { appearance = "plain", variant, disabled = false } = {}) {
-    return `<ha-button size="s" appearance="${appearance}" ${variant ? `variant="${variant}"` : ""} data-action="${action}" ${disabled ? "disabled" : ""}>${escapeHtml(label)}</ha-button>`;
+    return `<ha-button size="s" appearance="${appearance}" ${variant ? `variant="${variant}"` : ""} data-action="${action}" ${disabled ? "disabled" : ""}>${escapeHtml(t(label))}</ha-button>`;
   }
 
   /** The buttons at the top of the note: Edit while reading, the way out while editing. */
@@ -2301,8 +2670,8 @@ class NotesVaultNote extends HTMLElement {
     const s = this._state;
     let html = s.notice ? `<ha-alert alert-type="warning">${escapeHtml(s.notice)}</ha-alert>` : "";
     if (!s.loading && !s.session && !s.past && s.canEdit && drafts.has(this._noteKey)) {
-      const button = (action, label) => `<ha-button slot="action" size="s" appearance="plain" data-action="${action}">${label}</ha-button>`;
-      html += `<ha-alert alert-type="info">You have an unsaved draft of this note.${button("resume", "Resume")}${button("discard", s.confirmDiscard ? "Discard for good" : "Discard")}</ha-alert>`;
+      const button = (action, label) => `<ha-button slot="action" size="s" appearance="plain" data-action="${action}">${t(label)}</ha-button>`;
+      html += `<ha-alert alert-type="info">${t("You have an unsaved draft of this note.")}${button("resume", "Resume")}${button("discard", s.confirmDiscard ? "Discard for good" : "Discard")}</ha-alert>`;
     }
     return html;
   }
@@ -2320,23 +2689,24 @@ class NotesVaultNote extends HTMLElement {
     const inPanel = variant === "panel";
     const session = s.session;
     const title = inPanel
-      ? s.frontmatter?.name || fileName(s.path || this._target?.path) || "Notes"
-      : this.getAttribute("heading") || "Notes";
+      ? s.frontmatter?.name || fileName(s.path || this._target?.path) || t("Notes")
+      : this.getAttribute("heading") || t("Notes");
 
     let body;
     if (s.loading) {
       // A note left with an upload still running is shown once that's in it.
-      const waiting = uploads && inflight.has(this._targetKey) ? `<span class="empty">A file is still being added to this note…</span>` : "";
+      const waiting = uploads && inflight.has(this._targetKey) ? `<span class="empty">${t("A file is still being added to this note…")}</span>` : "";
       body = `<ha-spinner size="small"></ha-spinner>${waiting}`;
     } else if (session) {
       const form = s.plain ? `<ha-form></ha-form>` : "";
       if (form) loadElement("ha-form");
       const editor = s.plain ? "" : `<div class="editor-slot"></div>`;
-      const reload = session.conflict ? `<ha-button slot="action" size="s" data-action="reload">Load the new version</ha-button>` : "";
+      const choices = session.conflict ? this._conflictBody(session.conflict) : "";
+      const reload = session.conflict && !choices ? `<ha-button slot="action" size="s" data-action="reload">${t("Load the new version")}</ha-button>` : "";
       const error = session.error
         ? `<ha-alert class="save-error" alert-type="${session.conflict ? "warning" : "error"}">${escapeHtml(session.error)}${reload}</ha-alert>`
         : "";
-      body = `${form}${editor}${error}`;
+      body = `${error}${choices}${form}${editor}`;
     } else if (s.error) {
       body = `<ha-alert alert-type="error">${escapeHtml(s.error)}</ha-alert>`;
     } else if (s.past) {
@@ -2345,7 +2715,7 @@ class NotesVaultNote extends HTMLElement {
       const clamp = variant === "card" || variant === "inline";
       body = clamp ? `<div class="clamp"><ha-markdown breaks></ha-markdown></div>` : `<ha-markdown breaks></ha-markdown>`;
     } else {
-      body = `<span class="empty">No notes yet.</span>`;
+      body = `<span class="empty">${t("No notes yet.")}</span>`;
     }
     const showPath = s.path && (inPanel || session || s.note);
     const path = showPath ? `<span class="path">${escapeHtml(s.path)}</span>` : "";
@@ -2368,6 +2738,8 @@ class NotesVaultNote extends HTMLElement {
         const label = { entity: "Show entity", device: "Go to device", area: "Go to area", integration: "Go to integration" }[s.ha.type];
         extra.push(this._button("openInHa", label));
       }
+      // Notes on things have a logbook. The user's own can be about anything.
+      if (!session && !drafts.has(this._noteKey) && (s.ha || !this._target.path) && s.path) extra.push(this._button("log", "Add log entry"));
       if (s.exists && !session && this._hasHistory) extra.push(this._button("history", "History"));
       // Generated notes are named after what they're about, so only the user's
       // own notes can be renamed.
@@ -2395,7 +2767,11 @@ class NotesVaultNote extends HTMLElement {
     const titled = (attrs) =>
       `<div ${attrs}><span class="title" role="heading" aria-level="2">${escapeHtml(title)}</span>${headActions}</div>`;
 
-    const content = `<div class="body">${this._notices()}${path}${body}</div>`;
+    const entry =
+      s.logging && !session && !s.past
+        ? `<div class="log-entry"><input type="text" maxlength="2000" aria-label="${t("Log entry")}" placeholder="${t("What was done? The date is added.")}">${this._button("addEntry", "Add", { appearance: "filled" })}</div>`
+        : "";
+    const content = `<div class="body">${this._notices()}${path}${body}${entry}</div>`;
     // On Home Assistant's own pages the cards around it are outlined whatever the
     // theme says; a dashboard card follows the theme like any other.
     const outlined = this.hasAttribute("outlined") ? " outlined" : "";
@@ -2409,7 +2785,7 @@ class NotesVaultNote extends HTMLElement {
     let backlinks = "";
     if (inPanel && !s.past && s.backlinks?.length) {
       backlinks = `
-        <ha-card header="Linked mentions">
+        <ha-card header="${t("Linked mentions")}">
           <div class="rows">${s.backlinks
               .map((b) =>
                 row({
@@ -2464,7 +2840,7 @@ class NotesVaultNote extends HTMLElement {
       form.disabled = !!s.saving;
       form.computeLabel = () => "";
       form.computeHelper = (field) =>
-        field.name === "note" ? "Markdown. Link with [[light.kitchen]] or [[Device name]]." : "";
+        field.name === "note" ? t("Markdown. Link with [[light.kitchen]] or [[Device name]].") : "";
       form.addEventListener("value-changed", (ev) => {
         this._changed(ev.detail.value.note ?? "");
         form.data = { note: this._state.session?.draft ?? "" };
@@ -2602,6 +2978,8 @@ const PANEL_STYLE = `
   .row .text { display: flex; flex-direction: column; min-width: 0; }
   .row .text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .sub { color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); }
+  .main ha-card + ha-card { margin-top: 16px; }
+  .row.gone { opacity: 0.6; cursor: default; }
   .row.drop { background: rgba(var(--rgb-primary-color), 0.2); outline: 2px solid var(--primary-color); outline-offset: -2px; }
   .top-level { flex: none; border-top: 1px solid var(--divider-color); }
   .top-level[hidden] { display: none; }
@@ -2609,6 +2987,45 @@ const PANEL_STYLE = `
 
 /** The vault itself in a folder picker, which ignores an option with an empty value. */
 const TOP_LEVEL = "/";
+
+/** A row that opens a note, in the views below. */
+const noteRow = (item, sub) => row({ attrs: `data-file="${escapeHtml(item.path)}"`, icon: "mdi:file-document-outline", label: escapeHtml(item.name || fileName(item.path)), sub });
+
+/** What the panel shows besides notes and folders, by its name in the address. */
+const VIEWS = {
+  recent: {
+    title: "Recently changed",
+    draw: (hass, { changes }) => {
+      const rows = changes.map((change) => {
+        const what = { added: "New", deleted: "Deleted", renamed: "Renamed" }[change.change];
+        const sub = escapeHtml([formatTime(hass, change.time), sources(change.by), what && t(what)].filter(Boolean).join(" · "));
+        return change.exists
+          ? noteRow(change, sub)
+          : `<div class="row gone">${rowIcon("mdi:file-document-outline")}<span class="text"><span>${escapeHtml(change.name || fileName(change.path))}</span><span class="sub">${sub}</span></span></div>`;
+      });
+      return `<ha-card header="${t("Recently changed")}">${rows.length ? `<div class="rows">${rows.join("")}</div>` : `<div class="card-content">${t("Nothing has changed since the log was started.")}</div>`}</ha-card>`;
+    },
+  },
+  review: {
+    title: "Needs care",
+    draw: (hass, found) => {
+      const parts = [
+        ["outdated", "Not checked for a long time", (item) => t("As of {date}", { date: item.date })],
+        ["broken_links", "Links that lead nowhere", (item) => `[[${item.link}]]`],
+        ["removed_from_home_assistant", "No longer in Home Assistant", (item) => item.path],
+        ["without_a_note", "Nothing written yet", (item) => item.path],
+      ];
+      const cards = parts
+        .filter(([key]) => found[key].count)
+        .map(([key, title, sub]) => {
+          const { count, notes } = found[key];
+          const more = count > notes.length ? `<div class="card-content">${t("and {count} more", { count: count - notes.length })}</div>` : "";
+          return `<ha-card header="${t(title)} (${count})"><div class="rows">${notes.map((item) => noteRow(item, escapeHtml(sub(item)))).join("")}</div>${more}</ha-card>`;
+        });
+      return cards.join("") || `<ha-card header="${t("Needs care")}"><div class="card-content">${t("Everything is in order.")}</div></ha-card>`;
+    },
+  },
+};
 
 const parentOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 const baseName = (path) => path.split("/").pop();
@@ -2692,22 +3109,28 @@ class NotesVaultPanel extends HTMLElement {
       <style>${PANEL_STYLE}</style>
       <ha-top-app-bar-fixed>
         <span slot="navigationIcon" class="nav"></span>
-        <div slot="title">Notes</div>
+        <div slot="title">${t("Notes")}</div>
+        <ha-icon-button slot="actionItems" label="${t("Recently changed")}" data-view="recent">
+          <ha-icon icon="mdi:history"></ha-icon>
+        </ha-icon-button>
+        <ha-icon-button slot="actionItems" label="${t("Needs care")}" data-view="review">
+          <ha-icon icon="mdi:clipboard-check-outline"></ha-icon>
+        </ha-icon-button>
         <ha-icon-button slot="actionItems" class="width" data-action="width">
           <ha-icon icon="mdi:arrow-expand-horizontal"></ha-icon>
         </ha-icon-button>
-        <ha-icon-button slot="actionItems" label="New folder" data-action="newFolder">
+        <ha-icon-button slot="actionItems" label="${t("New folder")}" data-action="newFolder">
           <ha-icon icon="mdi:folder-plus-outline"></ha-icon>
         </ha-icon-button>
-        <ha-icon-button slot="actionItems" label="New note" data-action="newNote">
+        <ha-icon-button slot="actionItems" label="${t("New note")}" data-action="newNote">
           <ha-icon icon="mdi:note-plus-outline"></ha-icon>
         </ha-icon-button>
         <div class="layout">
           <div class="sidebar">
-            <ha-input-search appearance="outlined" placeholder="Search notes" with-clear></ha-input-search>
+            <ha-input-search appearance="outlined" placeholder="${t("Search notes")}" with-clear></ha-input-search>
             <div class="list"></div>
             <div class="row top-level" data-folder="" hidden>
-              <ha-icon icon="mdi:folder-home-outline"></ha-icon><span class="text"><span>Move to top level</span></span>
+              <ha-icon icon="mdi:folder-home-outline"></ha-icon><span class="text"><span>${t("Move to top level")}</span></span>
             </div>
           </div>
           <div class="main"></div>
@@ -2739,7 +3162,7 @@ class NotesVaultPanel extends HTMLElement {
   _setWidth(width) {
     this.setAttribute("width", width);
     const button = this.shadowRoot.querySelector(".width");
-    button.label = `Note width: ${width}`;
+    button.label = t("Note width: {width}", { width: t(width) });
     button.setAttribute("label", button.label);
   }
 
@@ -2747,27 +3170,29 @@ class NotesVaultPanel extends HTMLElement {
 
   _selection() {
     const params = new URLSearchParams(location.search);
-    return { path: params.get("path"), folder: params.get("folder") };
+    return { path: params.get("path"), folder: params.get("folder"), view: VIEWS[params.get("view")] ? params.get("view") : null };
   }
 
   _syncFromUrl() {
     if (!location.pathname.startsWith(PANEL_PATH)) return;
-    const { path, folder } = this._selection();
-    if (path !== (this._path ?? null) || folder !== (this._folder ?? null) || this._form) {
-      this._show({ path, folder });
+    const { path, folder, view } = this._selection();
+    if (path !== (this._path ?? null) || folder !== (this._folder ?? null) || view !== (this._view ?? null) || this._form) {
+      this._show({ path, folder, view });
     }
   }
 
   /** Open a note or a folder, and put it in the URL. */
-  _go({ path = null, folder = null }) {
+  _go({ path = null, folder = null, view = null }) {
     let url = PANEL_PATH;
     if (path) url = panelHref(path);
     else if (folder) url = `${PANEL_PATH}?folder=${encodeURIComponent(folder)}`;
+    else if (view) url = `${PANEL_PATH}?view=${view}`;
     history.pushState(null, "", url);
-    this._show({ path, folder });
+    this._show({ path, folder, view });
   }
 
-  _show({ path, folder }) {
+  _show({ path, folder, view }) {
+    this._view = path || folder ? null : view || null;
     this._path = path || null;
     this._folder = path ? null : folder || null;
     this._form = null;
@@ -2790,9 +3215,9 @@ class NotesVaultPanel extends HTMLElement {
     const nav = this.shadowRoot.querySelector(".nav");
     if (!nav) return;
     this.shadowRoot.querySelector("ha-top-app-bar-fixed").narrow = !!this._narrow;
-    const showBack = onePane && (this._path || this._folder || this._form);
+    const showBack = onePane && (this._path || this._folder || this._form || this._view);
     nav.innerHTML = showBack
-      ? `<ha-icon-button label="Back" data-action="back"><ha-icon icon="mdi:arrow-left"></ha-icon></ha-icon-button>`
+      ? `<ha-icon-button label="${t("Back")}" data-action="back"><ha-icon icon="mdi:arrow-left"></ha-icon></ha-icon-button>`
       : `<ha-menu-button></ha-menu-button>`;
     const menu = nav.querySelector("ha-menu-button");
     if (menu) {
@@ -2818,7 +3243,7 @@ class NotesVaultPanel extends HTMLElement {
     } catch (err) {
       this._notes = [];
       this._treeSeen = null;
-      this._treeError = err.message || String(err);
+      this._treeError = said(err);
     }
     this._indexTree();
     this._renderList();
@@ -2872,8 +3297,12 @@ class NotesVaultPanel extends HTMLElement {
       this._renderFolder(main);
       return;
     }
+    if (this._view) {
+      this._renderView(main);
+      return;
+    }
     if (!this._path) {
-      main.innerHTML = `<div class="empty">Pick a note, or create one.</div>`;
+      main.innerHTML = `<div class="empty">${t("Pick a note, or create one.")}</div>`;
       return;
     }
     let note = main.querySelector("notes-vault-note");
@@ -2887,6 +3316,20 @@ class NotesVaultPanel extends HTMLElement {
     note.setTarget({ path: this._path });
   }
 
+  /** What changed lately, or what needs care. Asked for each time it's opened. */
+  async _renderView(main) {
+    const view = this._view;
+    const asked = (this._viewAsked = {});
+    main.innerHTML = `<ha-card header="${t(VIEWS[view].title)}"><div class="card-content"><ha-spinner size="small"></ha-spinner></div></ha-card>`;
+    let html;
+    try {
+      html = VIEWS[view].draw(this._hass, await this._hass.callWS({ type: `notes_vault/${view}` }));
+    } catch (err) {
+      html = `<ha-card header="${t(VIEWS[view].title)}"><div class="card-content"><ha-alert alert-type="error">${escapeHtml(said(err))}</ha-alert></div></ha-card>`;
+    }
+    if (this._viewAsked === asked && this._view === view && !this._form) main.innerHTML = html;
+  }
+
   _renderFolder(main) {
     const folder = this._folder;
     const prefix = `${folder}/`;
@@ -2894,23 +3337,23 @@ class NotesVaultPanel extends HTMLElement {
     const folders = this._allFolders().filter((f) => f.startsWith(prefix)).length;
     const locked = this._isLocked(folder);
     const empty = !notes && !folders;
-    const count = [notes && `${notes} ${notes === 1 ? "note" : "notes"}`, folders && `${folders} ${folders === 1 ? "folder" : "folders"}`]
+    const count = [notes && t(notes === 1 ? "1 note" : "{count} notes", { count: notes }), folders && t(folders === 1 ? "1 folder" : "{count} folders", { count: folders })]
       .filter(Boolean)
       .join(", ");
     main.innerHTML = `
       <ha-card header="${escapeHtml(baseName(folder))}">
         <div class="card-content">
           <div class="secondary">${escapeHtml(folder)}</div>
-          <p>${escapeHtml(count || "Empty folder.")}</p>
-          ${locked ? `<ha-alert alert-type="info">Home Assistant writes the generated notes here. Change where they go in the integration's options.</ha-alert>` : ""}
-          ${!locked && !empty && this._confirmDelete ? `<ha-alert alert-type="warning">Only empty folders can be deleted here. Move or delete what's inside first.</ha-alert>` : ""}
+          <p>${escapeHtml(count || t("Empty folder."))}</p>
+          ${locked ? `<ha-alert alert-type="info">${t("Home Assistant writes the generated notes here. Change where they go in the integration's options.")}</ha-alert>` : ""}
+          ${!locked && !empty && this._confirmDelete ? `<ha-alert alert-type="warning">${t("Only empty folders can be deleted here. Move or delete what's inside first.")}</ha-alert>` : ""}
         </div>
         <div class="card-actions">
-          <ha-button size="s" appearance="plain" data-action="newNote">New note here</ha-button>
-          <ha-button size="s" appearance="plain" data-action="newFolder">New folder here</ha-button>
+          <ha-button size="s" appearance="plain" data-action="newNote">${t("New note here")}</ha-button>
+          <ha-button size="s" appearance="plain" data-action="newFolder">${t("New folder here")}</ha-button>
           <span class="spacer"></span>
-          ${locked ? "" : `<ha-button size="s" appearance="plain" data-action="renameFolder">Rename or move</ha-button>`}
-          ${locked ? "" : `<ha-button size="s" appearance="${this._confirmDelete && empty ? "filled" : "plain"}" variant="danger" data-action="deleteFolder">${this._confirmDelete && empty ? "Delete for good" : "Delete"}</ha-button>`}
+          ${locked ? "" : `<ha-button size="s" appearance="plain" data-action="renameFolder">${t("Rename or move")}</ha-button>`}
+          ${locked ? "" : `<ha-button size="s" appearance="${this._confirmDelete && empty ? "filled" : "plain"}" variant="danger" data-action="deleteFolder">${t(this._confirmDelete && empty ? "Delete for good" : "Delete")}</ha-button>`}
         </div>
       </ha-card>`;
   }
@@ -2919,15 +3362,15 @@ class NotesVaultPanel extends HTMLElement {
   _renderForm(main) {
     const f = this._form;
     main.innerHTML = `
-      <ha-card header="${escapeHtml(f.title)}">
+      <ha-card header="${escapeHtml(t(f.title))}">
         <div class="card-content">
           <ha-form></ha-form>
           ${f.error ? `<ha-alert alert-type="error">${escapeHtml(f.error)}</ha-alert>` : ""}
         </div>
         <div class="card-actions">
           <span class="spacer"></span>
-          <ha-button size="s" appearance="plain" data-action="cancelForm">Cancel</ha-button>
-          <ha-button size="s" appearance="filled" data-action="submitForm">${escapeHtml(f.submit)}</ha-button>
+          <ha-button size="s" appearance="plain" data-action="cancelForm">${t("Cancel")}</ha-button>
+          <ha-button size="s" appearance="filled" data-action="submitForm">${escapeHtml(t(f.submit))}</ha-button>
         </div>
       </ha-card>`;
     const form = main.querySelector("ha-form");
@@ -2941,13 +3384,13 @@ class NotesVaultPanel extends HTMLElement {
           select: {
             mode: "dropdown",
             custom_value: true,
-            options: [{ value: TOP_LEVEL, label: "Top level" }, ...folders.map((x) => ({ value: x, label: x }))],
+            options: [{ value: TOP_LEVEL, label: t("Top level") }, ...folders.map((x) => ({ value: x, label: x }))],
           },
         },
       },
     ];
     form.data = f.data;
-    form.computeLabel = (field) => ({ name: "Name", folder: "Folder" })[field.name];
+    form.computeLabel = (field) => t({ name: "Name", folder: "Folder" }[field.name]);
     form.addEventListener("value-changed", (ev) => {
       f.data = ev.detail.value;
       form.data = f.data;
@@ -3010,7 +3453,7 @@ class NotesVaultPanel extends HTMLElement {
       const folder = (f.data.folder || "").replace(/^\/+|\/+$/g, "");
       await f.run({ ...f.data, name, folder });
     } catch (err) {
-      f.error = err.message || String(err);
+      f.error = said(err);
       this._renderMain();
     }
   }
@@ -3043,12 +3486,15 @@ class NotesVaultPanel extends HTMLElement {
     const folder = path.find((el) => el.hasAttribute?.("data-folder"))?.dataset.folder;
     const file = path.find((el) => el.hasAttribute?.("data-file"))?.dataset.file;
     const options = path.find((el) => el.hasAttribute?.("data-options"))?.dataset.options;
-    if (action === "width") {
+    const view = path.find((el) => el.hasAttribute?.("data-view"))?.dataset.view;
+    if (view) {
+      this._go({ view });
+    } else if (action === "width") {
       const width = WIDTHS[(WIDTHS.indexOf(this.getAttribute("width")) + 1) % WIDTHS.length];
       saveWidth(width);
       this._setWidth(width);
       // On a window with no room to spare nothing else would show for it.
-      toast(`Note width: ${width}`);
+      toast(t("Note width: {width}", { width: t(width) }));
     } else if (action === "newNote") {
       this._openForm({
         title: "New note",
@@ -3191,7 +3637,7 @@ class NotesVaultPanel extends HTMLElement {
     try {
       checkUploads();
     } catch (err) {
-      toast(`Not moved: ${err.message}`);
+      toast(t("Not moved: {error}", { error: said(err) }));
       return;
     }
     const note = moved(this._path) && this.shadowRoot.querySelector(".main notes-vault-note");
@@ -3210,14 +3656,14 @@ class NotesVaultPanel extends HTMLElement {
       this._expanded = new Set([...this._expanded].map((f) => moved(f) ?? f));
       if (folder) this._expanded.add(folder);
       this._saveExpanded();
-      toast(`Moved to ${folder || "the top level"}`);
+      toast(folder ? t("Moved to {folder}", { folder }) : t("Moved to the top level"));
       const openPath = moved(this._path);
       const openFolder = moved(this._folder);
       await this._loadTree();
       if (openPath && moved(this._path) === openPath) this._go({ path: openPath });
       else if (openFolder && moved(this._folder) === openFolder) this._go({ folder: openFolder });
     } catch (err) {
-      toast(`Not moved: ${err.message || err}`);
+      toast(t("Not moved: {error}", { error: said(err) }));
     } finally {
       if (note) note.inert = false;
     }
@@ -3247,7 +3693,7 @@ class NotesVaultPanel extends HTMLElement {
               }),
             )
             .join("")}</div>`
-        : `<div class="empty">No notes match.</div>`;
+        : `<div class="empty">${t("No notes match.")}</div>`;
       return;
     }
     list.innerHTML = `<div class="rows">${this._treeRows("", 0).join("")}</div>`;
@@ -3289,7 +3735,7 @@ class NotesVaultPanel extends HTMLElement {
       });
       rows.push(`
         <div class="folder">${button}
-          <button type="button" class="options" data-options="${escapeHtml(full)}" aria-label="Options for ${name}">
+          <button type="button" class="options" data-options="${escapeHtml(full)}" aria-label="${t("Options for {name}", { name })}">
             <ha-icon icon="mdi:dots-vertical"></ha-icon>
           </button>
         </div>`);
@@ -3331,7 +3777,7 @@ class NotesVaultCard extends HTMLElement {
       this._note.setAttribute("variant", "card");
       this.appendChild(this._note);
     }
-    this._note.setAttribute("heading", config.title || "Notes");
+    this._note.setAttribute("heading", config.title || t("Notes"));
     this._note.setTarget(
       config.entity ? { entity_id: config.entity } : config.device_id ? { device_id: config.device_id } : { area_id: config.area_id },
     );

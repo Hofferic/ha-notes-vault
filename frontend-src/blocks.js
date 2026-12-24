@@ -7,6 +7,7 @@
  * below it while the cursor is in there.
  */
 
+import { t } from "./i18n.js";
 import { syntaxTree } from "@codemirror/language";
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, keymap } from "@codemirror/view";
@@ -45,8 +46,8 @@ class CalloutWidget extends WidgetType {
     icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${look.icon}"></path></svg>`;
     // The device's own list, over the icon and unseen, which works on a phone too.
     const select = document.createElement("select");
-    select.setAttribute("aria-label", "Kind of callout");
-    select.title = "Change the kind of callout";
+    select.setAttribute("aria-label", t("Kind of callout"));
+    select.title = t("Change the kind of callout");
     for (const [type, name] of this.looks.types) select.add(new Option(name, type, false, type === look.type));
     select.addEventListener("change", () => {
       const at = view.posAtDOM(el);
@@ -126,7 +127,7 @@ class DiagramWidget extends WidgetType {
     el.classList.add("cm-np-diagram");
     el.classList.toggle("cm-np-below", this.below);
     el.dataset.at = this.at;
-    el.title = this.below ? "" : "Click to edit the diagram";
+    el.title = this.below ? "" : t("Click to edit the diagram");
   }
 
   show(el, view) {
