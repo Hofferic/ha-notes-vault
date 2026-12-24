@@ -31,7 +31,7 @@ Notes Vault gives Home Assistant a notes vault, with a generated note for every 
 
 > **This is a fork** of [FezVrasta/ha-notes-vault](https://github.com/FezVrasta/ha-notes-vault), which hasn't changed since November 2026. It builds on [Cyborgy321's fork](https://github.com/Cyborgy321/ha-notes-vault) (reading view, tables, pictures, files, diagrams, history), with fixes from [jrigling](https://github.com/jrigling/ha-notes-vault), [davbebawy](https://github.com/davbebawy/ha-notes-vault) and [thoppa](https://github.com/thoppa/ha-notes-vault). New here: [tools for Home Assistant's own MCP server](#tools-over-mcp), [edits to part of a note, and hashes that stop outdated ones](#changing-notes-safely), a panel that stays fast with thousands of notes, [edits that are combined](#when-two-change-the-same-note) instead of refused, a logbook button, views of what changed and what needs care, [Obsidian's views and embedded notes](#obsidian-views-and-embedded-notes) in the panel, a German UI, and photos stored without the place they were taken.
 >
-> It has the same domain and the same vault, so it installs over any of them. Back up first.
+> It uses the same domain and the same vault, so your notes stay when you [switch to it](#switching-from-another-version).
 
 - [What you get](#what-you-get)
 - [Install](#install)
@@ -80,6 +80,16 @@ Click the badge above (or add this repository to HACS as a custom **Integration*
 Setup asks for one thing: the folder that holds the vault, relative to the config directory (default `notes_vault`). It's created if missing and included in backups. The first sync writes the generated notes once Home Assistant has started.
 
 To rename that folder later, open **Settings → Devices & services → Notes Vault**, then **⋮ → Reconfigure**. The folder itself is renamed, so your notes, pictures and settings stay as they are.
+
+### Switching from another version
+
+This fork, the original and the other forks are the same integration to Home Assistant, which only installs one of them, and doesn't remove one that's still set up. Your notes aren't touched by any of this, but **make a backup first**.
+
+1. Write down your settings in **Settings → Devices & services → Notes Vault → Configure**, if you changed any, and the name of the vault folder.
+2. Delete **Notes Vault** there. That removes the settings, not the vault.
+3. Remove the old repository from the Marketplace (HACS before Home Assistant 2026.11).
+4. Add and download this one, and restart Home Assistant.
+5. Add **Notes Vault** again **with the same vault folder**, and set what you wrote down.
 
 ## Reading and editing
 

@@ -261,13 +261,20 @@ async def async_review(
         }
 
     found = await hass.async_add_executor_job(_read)
-    # An entity that's filtered out has no note, but the link to it still opens it.
+    # An entity that's filtered out has no note, but the link to it isn't a mistake,
+    # whether it's by the entity ID or by the path its note would have.
     registry = er.async_get(hass)
+    folders = manager.generated_folders
+
+    def is_entity(link: str) -> bool:
+        folder, _, entity_id = link.removesuffix(MARKDOWN_SUFFIX).rpartition("/")
+        return (not folder or folder in folders) and (
+            hass.states.get(entity_id) is not None
+            or registry.async_get(entity_id) is not None
+        )
+
     found["broken_links"] = [
-        item
-        for item in found["broken_links"]
-        if hass.states.get(item["link"]) is None
-        and registry.async_get(item["link"]) is None
+        item for item in found["broken_links"] if not is_entity(item["link"])
     ]
     return {
         kind: {

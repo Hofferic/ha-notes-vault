@@ -163,7 +163,8 @@ async def test_review(hass: HomeAssistant, home: dict, manager, tool) -> None:
     await tool("write", path="New", content="Stand 2020-01-01, geprüft 2999-01-01.")
     links = (
         "[[Nope]] [[Old]] [[Old#Part]] [[light.kitchen_ceiling|lamp]] "
-        "[[sensor.kitchen_ceiling_rssi]] ![[pump.png]] `[[code]]`"
+        "[[sensor.kitchen_ceiling_rssi]] ![[pump.png]] `[[code]]` "
+        "[[Home Assistant/Entities/sensor.kitchen_ceiling_rssi|signal]]"
     )
     await tool("write", path="Links", content=links)
     review = await tool("review")
