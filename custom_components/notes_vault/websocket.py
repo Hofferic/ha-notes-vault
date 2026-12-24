@@ -12,9 +12,11 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 
 from .const import CONF_WEBDAV, DAV_COLLECTION, DAV_URL
-from .insights import async_recent, async_review
+from .expressions import ExpressionError
+from .insights import async_base, async_recent, async_review
 from .manager import Change, DocKey, LockedFolderError, NotesVault, loaded_manager
 from .merge import merge_chunks
+from .queries import for_ui
 from .services import async_change, log_change
 from .vault import ConflictError, NotFoundError, StaleError, VaultError
 
@@ -65,6 +67,8 @@ def _with_manager(func: _Handler) -> websocket_api.AsyncWebSocketCommandHandler:
             connection.send_error(
                 msg["id"], "exists", "A folder or note with that name already exists"
             )
+        except ExpressionError as err:
+            connection.send_error(msg["id"], "invalid_base", str(err))
         except VaultError as err:
             connection.send_error(msg["id"], "invalid_path", str(err))
         except Unauthorized:
@@ -105,6 +109,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_log,
         ws_recent,
         ws_review,
+        ws_base,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -388,3 +393,34 @@ async def ws_recent(hass, connection, msg, manager: NotesVault) -> dict[str, Any
 async def ws_review(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
     """List what needs looking after."""
     return await async_review(manager, days=msg["days"], limit=msg["limit"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "notes_vault/base",
+        vol.Required("path"): str,
+        vol.Optional("view", default=""): str,
+        # The note it's shown in, which a base can refer to as `this`.
+        vol.Optional("this", default=""): str,
+        vol.Optional("language", default="en"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_with_manager
+async def ws_base(hass, connection, msg, manager: NotesVault) -> dict[str, Any]:
+    """Run a view of an Obsidian base."""
+    result = await async_base(
+        manager,
+        msg["path"],
+        msg["view"],
+        this=msg["this"],
+        language=msg["language"],
+    )
+    for group in result["groups"]:
+        group["value"] = for_ui(group["value"])
+        for row in group["rows"]:
+            row["cells"] = for_ui(row["cells"])
+        for summary in group.get("summaries", ()):
+            summary["value"] = for_ui(summary["value"])
+    return result

@@ -210,3 +210,33 @@ async def test_ui_commands(
     assert ": New battery" in note
     assert (await send("review"))["success"]
     assert (await send("recent"))["success"]
+
+
+async def test_query_tool(hass: HomeAssistant, home: dict, manager, tool) -> None:
+    """By an expression or a base, which an assistant can also write."""
+    found = await tool("query", where='ha_type == "area"', show=["name"])
+    assert [n["name"] for n in found["notes"]] == ["Kitchen"]
+    bad = await tool("query", where="nope(", fails=True)
+    assert "In: nope(" in bad["error"]
+    await tool("query", base="Rooms", where="x", fails=True)
+
+    base = "views: [{type: table, name: Lamps, order: [file.name, area]}]"
+    await tool("write", path="Mine.base", content=base)
+    await tool("write", path="Bad.base", content="views: 1", fails=True)
+    rows = await tool("query", base="Mine.base", view="Lamps", limit=1)
+    assert rows["shown"] == 1
+    read = await tool("read", path="Mine.base")
+    assert read["note"] == base
+    await tool("delete", path="Mine.base", expected_hash=read["hash"])
+    grouped = await tool("query", base="Devices", view="By room")
+    assert grouped["groups"][0]["group"].endswith("|Kitchen]]")
+
+
+async def test_tag_tools(manager, tool) -> None:
+    """Seen first, then changed."""
+    await tool("write", path="A", content="x", properties={"tags": ["alt"]})
+    assert (await tool("tags"))["tags"] == [{"tag": "alt", "notes": 1}]
+    plan = await tool("rename_tag", tag="alt", to="neu")
+    assert plan == {"would_change": ["A.md"]}
+    await tool("rename_tag", tag="alt", to="neu", apply=True)
+    assert (await tool("tags"))["tags"] == [{"tag": "neu", "notes": 1}]

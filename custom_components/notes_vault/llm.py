@@ -28,26 +28,31 @@ from homeassistant.util.json import JsonObjectType
 from .const import CONF_START_NOTE, DOMAIN
 from .edits import OPERATIONS
 from .insights import (
+    async_base,
     async_context,
     async_history,
+    async_query,
     async_read_folder,
     async_recent,
+    async_rename_tag,
     async_review,
+    async_tags,
     note_path,
 )
 from .manager import Change, LockedFolderError, NotesVault, loaded_manager
+from .queries import BASE_SUFFIX, for_assistant
 from .services import (
     async_change,
     async_read_target,
     change_errors,
     only_section,
+    with_suffix,
 )
 from .vault import (
     MARKDOWN_SUFFIX,
     ConflictError,
     NotFoundError,
     VaultError,
-    link_target,
 )
 
 PROMPT = (
@@ -174,8 +179,12 @@ async def _read(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
         result["template"] = template["body"]
     if backlinks := found.get("backlinks"):
         result["linked_from"] = [backlink["path"] for backlink in backlinks]
+    # What's shown inside the note, by what's written there.
+    if shown := {k: v["text"] for k, v in found.get("embeds", {}).items() if v["text"]}:
+        result["embeds"] = shown
     if section := args.get("section"):
         only_section(result, "note", section)
+        result.pop("embeds", None)
         # Those of the rest of the note are what this was meant to leave out.
         result["links"] = {
             target: link
@@ -196,7 +205,7 @@ async def _read_folder(manager: NotesVault, args: dict[str, Any]) -> dict[str, A
 def _path(manager: NotesVault, args: dict[str, Any]) -> str:
     target = _one_target(args)
     if path := target.get("path"):
-        return link_target(path) + MARKDOWN_SUFFIX
+        return with_suffix(path)
     return note_path(manager, manager.resolve_target(**target))
 
 
@@ -215,6 +224,54 @@ async def _restore(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
 
 async def _recent(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
     return {"changes": await async_recent(manager, limit=args["limit"])}
+
+
+async def _query(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
+    if not (base := args.get("base")):
+        return await async_query(
+            manager,
+            where=args.get("where", ""),
+            show=args.get("show"),
+            sort=args.get("sort", ""),
+            descending=args["descending"],
+            limit=args["limit"],
+        )
+    if args.get("where") or args.get("show") or args.get("sort"):
+        raise vol.Invalid(
+            "a base has its own filters, columns and order: pass only view"
+        )
+    found = await async_base(
+        manager,
+        base,
+        args.get("view", ""),
+        this=with_suffix(args["this"]) if args.get("this") else "",
+        limit=args["limit"],
+    )
+    names = [column["name"] for column in found["columns"]]
+    groups = []
+    for group in found["groups"]:
+        rows = [
+            {
+                "path": row["path"],
+                **dict(zip(names, map(for_assistant, row["cells"]), strict=True)),
+            }
+            for row in group["rows"]
+        ]
+        groups.append({"group": for_assistant(group["value"]), "notes": rows})
+    keep = {key: found[key] for key in ("path", "view", "views", "total", "shown")}
+    if found["grouped"]:
+        return {**keep, "groups": groups}
+    return {**keep, "notes": groups[0]["notes"] if groups else []}
+
+
+async def _tags(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
+    return {"tags": await async_tags(manager, generated=args["generated"])}
+
+
+async def _rename_tag(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
+    return await async_rename_tag(
+        manager, args["tag"], args["to"], apply=args["apply"], source=SOURCE
+    )
 
 
 async def _review(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
@@ -273,15 +330,18 @@ async def _list(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
 
 async def _move(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
     path, to = args["path"], args["to"]
-    if path.endswith(MARKDOWN_SUFFIX):
-        to = link_target(to) + MARKDOWN_SUFFIX
+    for suffix in (MARKDOWN_SUFFIX, BASE_SUFFIX):
+        if path.endswith(suffix):
+            to = to.removesuffix(suffix) + suffix
     return {"path": await manager.async_move(path, to, source=SOURCE)}
 
 
 async def _delete(manager: NotesVault, args: dict[str, Any]) -> dict[str, Any]:
     path = args["path"]
-    if not path.endswith(MARKDOWN_SUFFIX):
-        raise vol.Invalid("only notes can be deleted, by their path ending in .md")
+    if not path.endswith((MARKDOWN_SUFFIX, BASE_SUFFIX)):
+        raise vol.Invalid(
+            "only notes can be deleted, by their path ending in .md or .base"
+        )
     await manager.async_delete(path, args[_HASH], source=SOURCE)
     return {"deleted": path}
 
@@ -310,6 +370,17 @@ _EDIT_SCHEMA = vol.Schema(
             "section, from 'sections'.",
         ): str,
     }
+)
+
+_QUERY_HELP = (
+    "Find notes by their properties, tags, folder or links, and return the properties "
+    "you name. Use it for questions about many notes; for words in the text use "
+    "search. Expressions are those of Obsidian Bases: "
+    '\'ha_type == "device" && has_battery == true\', \'file.hasTag("homelab") && '
+    'host == "docker"\', \'file.inFolder("Projects")\', '
+    "'file.mtime > now() - \"1 week\"', '!file.hasProperty(\"area\")', "
+    "'labels.contains(\"Lights\")'. A property that is a link, such as area or device, "
+    'compares with link("Kitchen"). Or run a view of a .base file by its path.'
 )
 
 TOOLS: tuple[VaultTool, ...] = (
@@ -391,7 +462,8 @@ TOOLS: tuple[VaultTool, ...] = (
         "Write a whole note",
         "Create a note, or replace all of its text. Replacing takes the hash from "
         "reading it; if the note changed since, nothing is written and it has to be "
-        "read again. Properties are kept. To change part of a note, use edit.",
+        "read again. Properties are kept. To change part of a note, use edit. A path "
+        "ending in .base makes a view for Obsidian and the Notes panel, in YAML.",
         {
             **_TARGET,
             vol.Required(
@@ -491,6 +563,60 @@ TOOLS: tuple[VaultTool, ...] = (
         },
         _review,
         _READS,
+    ),
+    VaultTool(
+        "query",
+        "Find notes by their properties",
+        _QUERY_HELP,
+        {
+            vol.Optional("where", description="The filter. Leave out for all."): str,
+            vol.Optional(
+                "show",
+                description="What to return of each note: 'name', 'area', "
+                "'file.mtime', 'entities.length'.",
+            ): [str],
+            vol.Optional("sort", description="An expression to sort by."): str,
+            vol.Optional("descending", default=False): bool,
+            vol.Optional("base", description="A .base file to run instead."): str,
+            vol.Optional(
+                "view", description="Its view. The first one if left out."
+            ): str,
+            vol.Optional(
+                "this", description="The note a base refers to as 'this', if it does."
+            ): str,
+            vol.Optional("limit", default=50): vol.All(int, vol.Range(1, 500)),
+        },
+        _query,
+        _READS,
+    ),
+    VaultTool(
+        "tags",
+        "List the tags",
+        "List the tags in use and how many notes have each. Look here before adding a "
+        "new one. Change the tags of one note with edit, through its properties.",
+        {
+            vol.Optional(
+                "generated",
+                default=False,
+                description="Also those Home Assistant writes itself.",
+            ): bool,
+        },
+        _tags,
+        _READS,
+    ),
+    VaultTool(
+        "rename_tag",
+        "Rename a tag everywhere",
+        "Rename a tag in every note, with those nested in it, or merge it into another "
+        "one. Without apply it only lists the notes that would change: show the user "
+        "that first.",
+        {
+            vol.Required("tag", description="The tag, without #."): str,
+            vol.Required("to", description="Its new name, or one there is."): str,
+            vol.Optional("apply", default=False): bool,
+        },
+        _rename_tag,
+        _CHANGES,
     ),
 )
 

@@ -7,6 +7,7 @@ Read-only, apart from the entry in a logbook.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from datetime import timedelta
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -16,8 +17,10 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import KIND_AREA, KIND_DEVICE, KIND_INTEGRATION
-from .edits import append_to_section, content_hash, outline, parse_sections
+from .edits import EditError, append_to_section, content_hash, outline, parse_sections
 from .history import HistoryError
+from .queries import BASE_SUFFIX, Files, load_base, query, run_view
+from .tags import clean_tag, has_tag, is_generated_tag, note_tags, rename_tag
 from .vault import (
     MARKDOWN_SUFFIX,
     KnownNote,
@@ -283,6 +286,136 @@ def _is_file(vault: Vault, name: str) -> bool:
         return bool(PurePosixPath(name).suffix) and vault.exists(name)
     except VaultError:
         return False
+
+
+# -- Bases, tags and embeds --------------------------------------------------------
+
+
+def _files(manager: NotesVault) -> Files:
+    """List the vault for a query. Runs in the executor."""
+    names = manager.link_names_in()
+
+    def resolve(target: str) -> str | None:
+        name = target.removesuffix(MARKDOWN_SUFFIX)
+        return names[name] + MARKDOWN_SUFFIX if name in names else None
+
+    return Files(manager.vault, resolve)
+
+
+async def async_base(
+    manager: NotesVault,
+    path: str,
+    view: str = "",
+    *,
+    this: str = "",
+    limit: int | None = None,
+    language: str = "en",
+) -> dict[str, Any]:
+    """Run a view of a `.base` file. The values are still those of formulas."""
+    path = Vault.normalize(path)
+    if not path.endswith(BASE_SUFFIX):
+        path += BASE_SUFFIX
+
+    def _run() -> dict[str, Any]:
+        files = _files(manager)
+        where = path
+        if path not in files.infos:
+            # As with notes, the name alone will do.
+            name = PurePosixPath(path).name
+            where = next((p for p in sorted(files.infos) if p.endswith(f"/{name}")), "")
+            if not where or "/" in path:
+                raise NotFoundError(path)
+        options = {} if limit is None else {"limit": limit}
+        return {
+            "path": where,
+            **run_view(
+                files,
+                load_base(manager.vault.read_text(where)),
+                view,
+                this=this,
+                language=language,
+                **options,
+            ),
+        }
+
+    return await manager.hass.async_add_executor_job(_run)
+
+
+async def async_query(manager: NotesVault, **options: Any) -> dict[str, Any]:
+    """Find notes by their properties."""
+    return await manager.hass.async_add_executor_job(
+        lambda: query(_files(manager), **options)
+    )
+
+
+async def async_tags(
+    manager: NotesVault, *, generated: bool = False
+) -> list[dict[str, Any]]:
+    """List the tags in use with how many notes have each, the most used first."""
+
+    def _read() -> list[dict[str, Any]]:
+        counts: Counter[str] = Counter()
+        written: dict[str, str] = {}
+        for entry in manager.vault.markdown_files():
+            if entry.path.startswith(f"{manager.templates_folder}/"):
+                continue
+            try:
+                tags = note_tags(manager.vault.known(entry).note)
+            except (OSError, VaultError):
+                continue
+            for tag in tags:
+                if generated or not is_generated_tag(tag):
+                    counts[tag.casefold()] += 1
+                    written.setdefault(tag.casefold(), tag)
+        ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+        return [{"tag": written[tag], "notes": count} for tag, count in ordered]
+
+    return await manager.hass.async_add_executor_job(_read)
+
+
+async def async_rename_tag(
+    manager: NotesVault, old: str, new: str, *, apply: bool = False, source: str = "ui"
+) -> dict[str, Any]:
+    """Rename a tag in every note, with those nested in it, or merge it into another.
+
+    Without `apply`, only say which notes that would change.
+    """
+    old, new = clean_tag(old), clean_tag(new)
+    for tag in (old, new):
+        if is_generated_tag(tag):
+            raise EditError(f"Home Assistant writes the tags under {tag!r} itself.")
+    if has_tag([new], old) and new.casefold() != old.casefold():
+        raise EditError(f"{new!r} is nested in {old!r}, so it would never end.")
+
+    def _change() -> tuple[list[str], list[str]]:
+        changed: dict[str, str] = {}
+        skipped: list[str] = []
+        for entry in manager.vault.markdown_files():
+            try:
+                known = manager.vault.known(entry)
+            except (OSError, VaultError):
+                continue
+            if (note := rename_tag(known.note, old, new)) is None:
+                continue
+            if not note.valid:
+                # The tags in it can't be read, let alone changed.
+                skipped.append(entry.path)
+                continue
+            changed[entry.path] = note.with_body(note.body)
+        if apply:
+            for path, text in changed.items():
+                manager.vault.write_text(path, text)
+        return sorted(changed), skipped
+
+    async with manager.lock:
+        changed, skipped = await manager.hass.async_add_executor_job(_change)
+    if apply:
+        for path in changed:
+            manager.file_changed(path, source)
+    result: dict[str, Any] = {"changed" if apply else "would_change": changed}
+    if skipped:
+        result["invalid_frontmatter"] = skipped
+    return result
 
 
 def add_log_entry(body: str, text: str, heading: str) -> str:

@@ -46,6 +46,7 @@ from .guard import SecretError, check_secrets
 from .images import MAX_IMAGE, async_read_image
 from .insights import add_log_entry
 from .manager import Change, LockedFolderError, NotesVault, loaded_manager
+from .queries import BASE_SUFFIX
 from .vault import (
     IMAGE_FOLDER,
     IMAGE_TYPES,
@@ -345,6 +346,12 @@ def _write_file(
     return vault.write_text(path, content)
 
 
+def with_suffix(path: str) -> str:
+    """Return the path of a note, which may be given without its .md."""
+    known = path.endswith((MARKDOWN_SUFFIX, BASE_SUFFIX))
+    return path if known else path + MARKDOWN_SUFFIX
+
+
 def log_change(hass: HomeAssistant, text: str, *, guard: bool = True) -> Change:
     """Return the change that adds a dated line to the logbook of a note."""
     heading = "Logbuch" if hass.config.language.startswith("de") else "Log"
@@ -358,8 +365,7 @@ async def async_read_target(
 ) -> dict[str, Any]:
     """Read the note of an object or at a path."""
     if path := target.get(ATTR_PATH):
-        if not path.endswith(MARKDOWN_SUFFIX):
-            path += MARKDOWN_SUFFIX
+        path = with_suffix(path)
         result = await manager.async_get_file(path)
         if not result["exists"]:
             raise NotFoundError(path)

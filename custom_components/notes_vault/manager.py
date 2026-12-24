@@ -100,10 +100,13 @@ from .edits import (
     content_hash,
     outline,
 )
+from .embeds import read_embeds, texts_with
 from .guard import check_secrets
 from .history import GitMissingError, History, HistoryError
 from .merge import merge_texts
+from .queries import BASE_SUFFIX, load_base
 from .search import Search
+from .tags import TAG_ROOT, is_generated_tag
 from .templates import (
     DEFAULT_TEMPLATES,
     Template,
@@ -159,6 +162,7 @@ MANAGED_KEYS: frozenset[str] = frozenset(
         "manufacturer",
         "model",
         "via_device",
+        "has_battery",
         "entities",
         "devices",
         "areas",
@@ -343,7 +347,7 @@ def _has_user_content(frontmatter: Mapping[str, Any]) -> bool:
     """Return whether the user put anything of their own in a note's frontmatter."""
     return bool(
         _user_keys(frontmatter)
-        or any(not _is_generated_tag(t) for t in _as_list(frontmatter.get("tags")))
+        or any(not is_generated_tag(t) for t in _as_list(frontmatter.get("tags")))
         or set(map(str, _as_list(frontmatter.get("aliases"))))
         - {str(frontmatter.get("name"))}
     )
@@ -416,18 +420,6 @@ def _plain(value: Any) -> Any:
     return str(value)
 
 
-#: Every tag the generator writes lives under this, and is rewritten on each sync.
-TAG_ROOT = "Home-Assistant"
-#: Written by versions before 0.1.0 and removed on sync.
-_LEGACY_TAG_ROOT = "ha/"
-
-
-def _is_generated_tag(tag: Any) -> bool:
-    return isinstance(tag, str) and (
-        tag == TAG_ROOT or tag.startswith((f"{TAG_ROOT}/", _LEGACY_TAG_ROOT))
-    )
-
-
 def tag_part(name: str) -> str:
     """Turn a display name into one level of an Obsidian tag.
 
@@ -472,7 +464,7 @@ def merge_frontmatter(
     if aliases:
         merged["aliases"] = aliases
     # Tags under the generated namespace are replaced; the user's own are kept.
-    tags = [t for t in _as_list(current.get("tags")) if not _is_generated_tag(t)]
+    tags = [t for t in _as_list(current.get("tags")) if not is_generated_tag(t)]
     for tag in doc.tags:
         if tag not in tags:
             tags.append(tag)
@@ -1030,6 +1022,19 @@ class NotesVault:
         seen_entity_ids: set[str] = set()
         for entry in ent_reg.entities.values():
             seen_entity_ids.add(entry.entity_id)
+            # Battery sensors are diagnostic, so most have no note. What runs on
+            # batteries is worth knowing all the same, so the device says so.
+            if (
+                (entry.device_class or entry.original_device_class) == "battery"
+                and entry.disabled_by is None
+                and entry.device_id
+                and (
+                    powered := docs.get(
+                        (KIND_DEVICE, self._device_group.get(entry.device_id, ""))
+                    )
+                )
+            ):
+                powered.managed["has_battery"] = True
             device = dev_reg.async_get(entry.device_id) if entry.device_id else None
             state = self.hass.states.get(entry.entity_id)
             # The registry name, not the state's friendly name: a sync triggered by a
@@ -1724,7 +1729,7 @@ class NotesVault:
             "exists": note is not None,
             **_described_body(note),
             "frontmatter": note.frontmatter if note else {},
-            "links": await self.async_resolve_links(note.body) if note else {},
+            **(await self._async_links(path, note.body) if note else {"links": {}}),
             "mtime": mtime,
         }
 
@@ -1798,6 +1803,22 @@ class NotesVault:
             links[target] = {"path": path, **(self._describe(keys.get(path)) or {})}
         return links
 
+    async def _async_links(self, path: str, body: str) -> dict[str, Any]:
+        """Return where the links in a text go, and the notes shown inside it."""
+        if "[[" not in body:
+            return {"links": {}, "embeds": {}}
+
+        def _read() -> tuple[dict[str, str], dict[str, Any]]:
+            names = self.link_names_in()
+            return names, read_embeds(self, path, body, names)
+
+        names, embeds = await self.hass.async_add_executor_job(_read)
+        text = "\n".join(texts_with(body, embeds))
+        return {
+            "links": await self.async_resolve_links(text, names),
+            "embeds": embeds,
+        }
+
     def _backlinks(
         self, path: str, files: list[FileInfo], names: dict[str, str]
     ) -> list[dict[str, str]]:
@@ -1853,7 +1874,9 @@ class NotesVault:
 
     def _read_with_backlinks(
         self, path: str
-    ) -> tuple[Note | None, float | None, list[dict[str, str]], dict[str, str]]:
+    ) -> tuple[
+        Note | None, float | None, list[dict[str, str]], dict[str, str], dict[str, Any]
+    ]:
         """Read a note and what links to it, from one listing. Runs in the executor."""
         try:
             note, mtime = self._read_existing(path)
@@ -1861,14 +1884,19 @@ class NotesVault:
             note, mtime = None, None
         files = self.vault.markdown_files()
         names = self.link_names_in(files)
-        return note, mtime, self._backlinks(path, files, names), names
+        embeds = read_embeds(self, path, note.body, names) if note else {}
+        return note, mtime, self._backlinks(path, files, names), names, embeds
 
     async def async_get_file(self, path: str) -> dict[str, Any]:
         """Return any note in the vault, with its resolved links and backlinks."""
         path = self.vault.normalize(path)
-        note, mtime, backlinks, targets = await self.hass.async_add_executor_job(
-            self._read_with_backlinks, path
-        )
+        (
+            note,
+            mtime,
+            backlinks,
+            targets,
+            embeds,
+        ) = await self.hass.async_add_executor_job(self._read_with_backlinks, path)
         # A generated note still holding its untouched template is an empty note.
         template = None
         key = self.key_for_path(path)
@@ -1890,7 +1918,12 @@ class NotesVault:
             "exists": note is not None,
             **_described_body(note),
             "frontmatter": note.frontmatter if note else {},
-            "links": await self.async_resolve_links(note.body, targets) if note else {},
+            "links": await self.async_resolve_links(
+                "\n".join(texts_with(note.body, embeds)), targets
+            )
+            if note
+            else {},
+            "embeds": embeds if note else {},
             "backlinks": backlinks,
             "template": template,
             "ha": self.ha_target(path),
@@ -1915,7 +1948,7 @@ class NotesVault:
         if isinstance(change, str):
             change = Change(change)
         path = self.vault.normalize(path)
-        if not path.endswith(MARKDOWN_SUFFIX):
+        if not path.endswith((MARKDOWN_SUFFIX, BASE_SUFFIX)):
             path += MARKDOWN_SUFFIX
         key = self.key_for_path(path)
 
@@ -1988,6 +2021,8 @@ class NotesVault:
             ):
                 raise HashRequiredError(path)
 
+        if path.endswith(BASE_SUFFIX):
+            load_base(text)
         if change.guard and self.options[CONF_BLOCK_SECRETS]:
             check_secrets(
                 f"{note.frontmatter}\n{note.body}", f"{dict(change.properties)}\n{text}"
@@ -2454,6 +2489,7 @@ class NotesVault:
             templates=self.templates_folder,
             index=self.index_path,
             area=area,
+            views=self.view_note_paths,
         )
 
     def _seed_views(self, seeded: set[str]) -> set[str]:
