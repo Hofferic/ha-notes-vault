@@ -3,10 +3,11 @@
   "name": "Notes Vault",
   "after_dependencies": [
     "automation",
+    "llm",
     "script"
   ],
   "codeowners": [
-    "@FezVrasta"
+    "@Hofferic"
   ],
   "config_flow": true,
   "dependencies": [
@@ -15,10 +16,10 @@
     "panel_custom",
     "websocket_api"
   ],
-  "documentation": "https://github.com/Cyborgy321/ha-notes-vault",
+  "documentation": "https://github.com/Hofferic/ha-notes-vault",
   "integration_type": "service",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/Cyborgy321/ha-notes-vault/issues",
+  "issue_tracker": "https://github.com/Hofferic/ha-notes-vault/issues",
   "requirements": [],
   "single_config_entry": true,
   "version": "0.17.0"

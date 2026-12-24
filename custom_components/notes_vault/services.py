@@ -202,7 +202,7 @@ def _not_found(path: str) -> ServiceValidationError:
 
 
 @contextmanager
-def _change_errors() -> Iterator[None]:
+def change_errors() -> Iterator[None]:
     """Say why a change was refused, in words an assistant can act on."""
     try:
         yield
@@ -325,24 +325,32 @@ def _write_file(
     return vault.write_text(path, content)
 
 
-async def async_edit(
+async def async_read_target(
+    manager: NotesVault, target: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Read the note of an object or at a path."""
+    if path := target.get(ATTR_PATH):
+        if not path.endswith(MARKDOWN_SUFFIX):
+            path += MARKDOWN_SUFFIX
+        result = await manager.async_get_file(path)
+        if not result["exists"]:
+            raise NotFoundError(path)
+        return result
+    return await manager.async_get_note(_target(manager, target))
+
+
+async def async_change(
     manager: NotesVault, target: Mapping[str, Any], change: Change
 ) -> dict[str, Any]:
     """Change the note of an object or at a path, and return where and its new hash."""
-    try:
-        with _change_errors():
-            if not change.edits and not change.properties and change.content is None:
-                raise EditError("Pass 'edits', 'properties' or both.")
-            if path := target.get(ATTR_PATH):
-                path = await manager.async_change_file(path, change, source="service")
-            else:
-                path = await manager.async_change_note(
-                    _target(manager, target), change, source="service"
-                )
-    except NotFoundError as err:
-        raise _not_found(str(err)) from err
-    except VaultError as err:
-        raise _bad_path(str(err)) from err
+    if not change.edits and not change.properties and change.content is None:
+        raise EditError("Pass 'edits', 'properties' or both.")
+    if path := target.get(ATTR_PATH):
+        path = await manager.async_change_file(path, change, source="service")
+    else:
+        path = await manager.async_change_note(
+            _target(manager, target), change, source="service"
+        )
     note = await manager.hass.async_add_executor_job(manager.vault.read_note, path)
     return {"path": path, "hash": content_hash(note.body)}
 
@@ -354,7 +362,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def get_note(call: ServiceCall) -> ServiceResponse:
         manager = _manager(hass)
         result = await manager.async_get_note(_target(manager, call.data))
-        with _change_errors():
+        with change_errors():
             only_section(result, "note", call.data.get(ATTR_SECTION))
         return result
 
@@ -369,21 +377,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
             # the previous version goes to the trash.
             keep_previous=True,
         )
-        with _change_errors():
+        with change_errors():
             result = await manager.async_set_note(
                 _target(manager, call.data), change, source="service"
             )
-        return result if call.return_response else None
-
-    async def edit_note(call: ServiceCall) -> ServiceResponse:
-        manager = _manager(hass)
-        change = Change(
-            edits=call.data[ATTR_EDITS],
-            properties=call.data[ATTR_PROPERTIES],
-            expected_hash=call.data.get(ATTR_EXPECTED_HASH),
-            keep_previous=True,
-        )
-        result = await async_edit(manager, call.data, change)
         return result if call.return_response else None
 
     async def read_file(call: ServiceCall) -> ServiceResponse:
@@ -407,7 +404,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         }
         if info.path.endswith(MARKDOWN_SUFFIX):
             result["sections"] = outline(parse_note(text).body)
-            with _change_errors():
+            with change_errors():
                 only_section(result, "content", call.data.get(ATTR_SECTION))
         return result
 
@@ -417,7 +414,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         content = call.data[ATTR_CONTENT]
 
         try:
-            with _change_errors():
+            with change_errors():
                 async with manager.lock:
                     created = await hass.async_add_executor_job(
                         _write_file,
@@ -441,7 +438,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         try:
             # The same path as the panel's delete, so the generated folders stay
             # protected from an assistant too.
-            with _change_errors():
+            with change_errors():
                 await manager.async_delete(path, call.data.get(ATTR_EXPECTED_HASH))
         except LockedFolderError as err:
             raise ServiceValidationError(
@@ -453,6 +450,33 @@ def async_setup_services(hass: HomeAssistant) -> None:
             raise _bad_path(path) from err
         except NotFoundError as err:
             raise _not_found(path) from err
+
+    async def sync(call: ServiceCall) -> ServiceResponse:
+        stats = await _manager(hass).async_rescan()
+        return dict(stats) if call.return_response else None
+
+    only = SupportsResponse.ONLY
+    optional = SupportsResponse.OPTIONAL
+    hass.services.async_register(DOMAIN, "get_note", get_note, GET_NOTE_SCHEMA, only)
+    _async_setup_template_services(hass)
+    _async_setup_edit_service(hass)
+    _async_setup_find_services(hass)
+    _async_setup_image_services(hass)
+    # Everything that writes, or reads beyond a single object's note, needs an
+    # administrator: the vault can hold anything, not just notes on entities.
+    for name, func, schema, response in (
+        ("set_note", set_note, SET_NOTE_SCHEMA, optional),
+        ("read_file", read_file, READ_FILE_SCHEMA, only),
+        ("write_file", write_file, WRITE_FILE_SCHEMA, optional),
+        ("delete_file", delete_file, DELETE_FILE_SCHEMA, SupportsResponse.NONE),
+        ("sync", sync, vol.Schema({}), optional),
+    ):
+        async_register_admin_service(hass, DOMAIN, name, func, schema, response)
+
+
+@callback
+def _async_setup_find_services(hass: HomeAssistant) -> None:
+    """Register the actions that find files. For administrators."""
 
     async def list_files(call: ServiceCall) -> ServiceResponse:
         manager = _manager(hass)
@@ -499,28 +523,43 @@ def async_setup_services(hass: HomeAssistant) -> None:
             result["link"] = "[[" + result["path"].removesuffix(MARKDOWN_SUFFIX) + "]]"
         return {"results": results}
 
-    async def sync(call: ServiceCall) -> ServiceResponse:
-        stats = await _manager(hass).async_rescan()
-        return dict(stats) if call.return_response else None
-
-    only = SupportsResponse.ONLY
-    optional = SupportsResponse.OPTIONAL
-    hass.services.async_register(DOMAIN, "get_note", get_note, GET_NOTE_SCHEMA, only)
-    _async_setup_template_services(hass)
-    _async_setup_image_services(hass)
-    # Everything that writes, or reads beyond a single object's note, needs an
-    # administrator: the vault can hold anything, not just notes on entities.
-    for name, func, schema, response in (
-        ("set_note", set_note, SET_NOTE_SCHEMA, optional),
-        ("edit_note", edit_note, EDIT_NOTE_SCHEMA, optional),
-        ("read_file", read_file, READ_FILE_SCHEMA, only),
-        ("write_file", write_file, WRITE_FILE_SCHEMA, optional),
-        ("delete_file", delete_file, DELETE_FILE_SCHEMA, SupportsResponse.NONE),
-        ("list_files", list_files, LIST_FILES_SCHEMA, only),
-        ("search", search, SEARCH_SCHEMA, only),
-        ("sync", sync, vol.Schema({}), optional),
+    for name, func, schema in (
+        ("list_files", list_files, LIST_FILES_SCHEMA),
+        ("search", search, SEARCH_SCHEMA),
     ):
-        async_register_admin_service(hass, DOMAIN, name, func, schema, response)
+        async_register_admin_service(
+            hass, DOMAIN, name, func, schema, SupportsResponse.ONLY
+        )
+
+
+@callback
+def _async_setup_edit_service(hass: HomeAssistant) -> None:
+    """Register the action that changes part of a note. For administrators."""
+
+    async def edit_note(call: ServiceCall) -> ServiceResponse:
+        manager = _manager(hass)
+        change = Change(
+            edits=call.data[ATTR_EDITS],
+            properties=call.data[ATTR_PROPERTIES],
+            expected_hash=call.data.get(ATTR_EXPECTED_HASH),
+            keep_previous=True,
+        )
+        path = call.data.get(ATTR_PATH, "")
+        try:
+            with change_errors():
+                result = await async_change(manager, call.data, change)
+        except VaultError as err:
+            raise _bad_path(path) from err
+        return result if call.return_response else None
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "edit_note",
+        edit_note,
+        EDIT_NOTE_SCHEMA,
+        SupportsResponse.OPTIONAL,
+    )
 
 
 @callback
