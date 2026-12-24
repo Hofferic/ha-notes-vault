@@ -129,6 +129,9 @@ from .vault import (
 
 _LOGGER = logging.getLogger(__name__)
 
+#: Seconds a description of the house is good for, if nothing says it changed.
+DESCRIBED_FOR = 60
+
 #: Frontmatter keys the generator owns. Anything else a user adds is left alone.
 MANAGED_KEYS: frozenset[str] = frozenset(
     {
@@ -525,6 +528,8 @@ class NotesVault:
         #: panel asks for these on every click; rebuilding them means walking every
         #: registry.
         self._names: dict[str, str] = {}
+        #: What `build_docs` said last, without references, and when.
+        self._described: tuple[float, dict[DocKey, Doc]] | None = None
         #: Integrations whose config entries describe helpers built from other
         #: entities (groups, min/max, utility meters), whose options are worth
         #: reading for the entities they use.
@@ -721,6 +726,7 @@ class NotesVault:
 
     @callback
     def _schedule(self, _event: Event | None = None) -> None:
+        self._described = None
         if self._debouncer:
             self._debouncer.async_schedule_call()
 
@@ -1089,6 +1095,19 @@ class NotesVault:
             self._add_references(docs, known)
         self._add_integrations(docs)
         return docs
+
+    @callback
+    def _describe_house(self) -> dict[DocKey, Doc]:
+        """Return the docs without references, for reading only.
+
+        Opening the dialog of an entity without a note asks for these, and working
+        them out holds up the event loop. They're kept until a registry changes, and
+        not for long: names that only live in a state can change without one.
+        """
+        now = self.hass.loop.time()
+        if self._described is None or now - self._described[0] > DESCRIBED_FOR:
+            self._described = (now, self.build_docs(references=False))
+        return self._described[1]
 
     @callback
     def _include_used_entities(self, docs: dict[DocKey, Doc]) -> None:
@@ -1640,7 +1659,7 @@ class NotesVault:
             )
         docs: dict[DocKey, Doc] | None = None
         if note is None:
-            docs = self.build_docs(references=False)
+            docs = self._describe_house()
             doc = docs.get(key)
             path = path or (
                 f"{doc.folder}/{doc.stem}{MARKDOWN_SUFFIX}" if doc else None
@@ -2553,7 +2572,7 @@ class NotesVault:
         """
         templates = await self.hass.async_add_executor_job(self._load_templates)
         if docs is None:
-            docs = self.build_docs(references=False)
+            docs = self._describe_house()
         if key not in docs:
             return None
         facts, values = self._template_context(docs, key)

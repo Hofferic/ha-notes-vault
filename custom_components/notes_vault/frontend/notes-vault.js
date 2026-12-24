@@ -72,6 +72,27 @@ const loadMermaid = () => {
   return mermaidModule;
 };
 
+/** Notes asked for before there is a place to show them, by target. */
+const early = new Map();
+const EARLY_MS = 5000;
+
+/** Ask for a note as soon as it's known which one, while Home Assistant draws the rest. */
+const askEarly = (hass, target) => {
+  const key = JSON.stringify(target);
+  if (!hass || early.has(key)) return;
+  const result = getInfo(hass).then((info) => (info.loaded ? hass.callWS({ type: "notes_vault/get", ...target }) : null));
+  // Whoever takes it asks again if this fails, and reports it then.
+  early.set(key, result.catch(() => null));
+  setTimeout(() => early.delete(key), EARLY_MS);
+};
+
+/** What `askEarly` got, once: after that the note may have changed. */
+const takeEarly = (key) => {
+  const result = early.get(key);
+  early.delete(key);
+  return result;
+};
+
 let notesCache;
 /** Every note in the vault, for link completion and for links typed since the last save. */
 const listNotes = (hass) => {
@@ -1431,7 +1452,7 @@ class NotesVaultNote extends HTMLElement {
         setTimeout(() => this.isConnected && target === this._target && this._load({ edit, notice }), 10000);
       } else {
         this._hasHistory = info.history;
-        const result = await hass.callWS({ type: "notes_vault/get", ...target });
+        const result = (await takeEarly(JSON.stringify(target))) || (await hass.callWS({ type: "notes_vault/get", ...target }));
         if (target !== this._target || this._state.session) return;
         this._state = { ...result, canEdit: info.can_edit, notice };
         // Notes open for reading. The panel goes straight to the editor for one
@@ -3373,12 +3394,16 @@ const ensureNote = (container, before, target, variant, style) => {
   note.setTarget(target);
 };
 
+/** The entity and the page that last got their notes. */
+const shownFor = { entity: null, page: null };
+
 const injectMoreInfo = (ha) => {
   const dialog = ha.shadowRoot?.querySelector("ha-more-info-dialog");
   const info = dialog?.shadowRoot?.querySelector("ha-more-info-info");
   const content = info?.shadowRoot?.querySelector("div.content");
   if (!content || !info.entityId) return;
   ensureNote(content, null, { entity_id: info.entityId }, "inline");
+  shownFor.entity = info.entityId;
 };
 
 /** The entity of an automation or scene, found by the config ID in the editor URL. */
@@ -3481,6 +3506,7 @@ const injectPage = (ha) => {
   const spot = page?.shadowRoot && spec.place(page.shadowRoot);
   if (!spot) return;
   ensureNote(spot[0], spot[1] || null, target, spec.variant, spec.style);
+  shownFor.page = path;
 };
 
 const tick = () => {
@@ -3498,8 +3524,47 @@ const tick = () => {
   }
 };
 
+/**
+ * Home Assistant says when a dialog or page is about to open, but not when it's drawn.
+ * So look often for a moment, until the notes are in it. The slow check stays for
+ * whatever this misses.
+ */
+let rush;
+const hurry = (every, done) => {
+  clearInterval(rush);
+  const until = Date.now() + 4000;
+  rush = setInterval(() => {
+    tick();
+    if (done() || Date.now() > until) clearInterval(rush);
+  }, every);
+};
+
+const onMoreInfo = (ev) => {
+  const entity = ev.detail?.entityId;
+  if (!entity) return;
+  askEarly(getHass(), { entity_id: entity });
+  shownFor.entity = null;
+  hurry(40, () => shownFor.entity === entity);
+};
+
+const onNavigate = () => {
+  const path = location.pathname;
+  let match = null;
+  const spec = PAGES.find((p) => (match = path.match(p.path)));
+  const hass = getHass();
+  if (!spec || !hass) return;
+  const target = spec.target(decodeURIComponent(match[1]), hass);
+  if (target) askEarly(hass, target);
+  shownFor.page = null;
+  // Looking for a page goes through much of what's on screen, so less often.
+  hurry(120, () => shownFor.page === path);
+};
+
 if (!window.__notesVaultStarted) {
   window.__notesVaultStarted = true;
   setInterval(tick, POLL_MS);
+  window.addEventListener("hass-more-info", onMoreInfo);
+  window.addEventListener("location-changed", onNavigate);
+  window.addEventListener("popstate", onNavigate);
   console.info(`%c NOTES-VAULT %c ${VERSION} `, "background:#7c3aed;color:#fff;border-radius:3px 0 0 3px", "background:#ddd;color:#333;border-radius:0 3px 3px 0");
 }

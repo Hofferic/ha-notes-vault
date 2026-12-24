@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import (
@@ -205,3 +206,20 @@ async def test_index_lists_written_notes_only(
     # Written notes don't list the index among the notes linking to them.
     result = await manager.async_get_file(f"{DEVICES}/Ceiling lamp.md")
     assert all(b["path"] != "Home Assistant/Index.md" for b in result["backlinks"])
+
+
+async def test_entity_without_a_note_is_described_once(
+    hass: HomeAssistant, home: dict, manager: NotesVault
+) -> None:
+    """Opening its dialog again is cheap, and still follows a change."""
+    key = (KIND_ENTITY, home["diag"].id)
+    with patch.object(manager, "build_docs", wraps=manager.build_docs) as build:
+        first = await manager.async_get_note(key)
+        await manager.async_get_note(key)
+        assert build.call_count == 1
+    assert not first["exists"]
+    er.async_get(hass).async_update_entity(
+        home["diag"].entity_id, new_entity_id="sensor.renamed"
+    )
+    await hass.async_block_till_done()
+    assert (await manager.async_get_note(key))["path"].endswith("/sensor.renamed.md")
